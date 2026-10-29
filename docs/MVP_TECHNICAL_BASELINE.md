@@ -1,20 +1,24 @@
-# Kubernetes AI Ops Copilot — MVP 기술·개발 기준서
+# Kubernetes AI Ops Copilot — MVP 기술·개발 기준서 (공통 기술 규격)
 
-> 버전: **v1.1 — 2026-10-29**  
-> 상태: **팀장 제안·첫 회의 채택용 기술 기준** (실제 팀원 담당자, AWS 제공 범위 등은 회의에서 확인)  
+> 버전: **v1.2 — 2026-10-30**  
+> 상태: **팀장 제안 · 구현 기준 초안** (AWS 제공 조건 등 외부 사항은 확인 필요)  
 > 문서 목적: ChatGPT 프로젝트 소스 / GitHub `docs/` / 팀 노션에 공통으로 사용하는 **단일 MVP 구현 기준**  
 > 기준 문서: 「Kubernetes AI Ops Copilot 기술 상세 확장본」 및 v1.0 개발 기준서  
-> 변경 원칙: **MVP 기능 범위는 유지**, GitHub 기반 5인 협업·로컬 Minikube 배포·EKS 이전 및 AWS 접근 계획을 명문화.  
+> 변경 원칙: **MVP 기능 범위 유지**. 담당자/조직도/개인별 할 일은 여기서 관리하지 않는다. 역할은 별도 문서에서만 관리한다.  
 > 표기: **확정안**은 팀장 제안 기본값, **외부 확인 필요**는 동아리/AWS 제공 조건 미확정 항목.
 
-### v1.1 변경 요약
+### 문서의 책임과 v1.2 변경 요약
+
+- **이 문서는 구현 시 지켜야 할 기술 규격(Source of Truth)**을 기술한다. 실제 역할 및 코드 소유권은 `TEAM_ROLES_AND_HANDOFFS.md`에서만, 공통 Git/소통 규칙은 `COLLABORATION_GUIDE.md`에서만 관리한다.
+- `get_pod`의 소유 관계 필드 및 `get_replicasets`의 역추적 정보 필요성을 명문화하여 Pod 이름만으로 Deployment를 임의 추측하지 않도록 한다.
+- 기존 v1.1 기술 구성·MVP 범위·MCP Tool 6개·Read-only·Minikube → EKS 전략을 유지한다.
 
 - GitHub에는 **Minikube 실행 인스턴스가 아니라 코드·Dockerfile·Helm Chart·YAML·테스트·스크립트**를 공유한다고 명시.
 - 팀원은 맡은 컴포넌트를 **독립 실행 + Mock**으로 개발하고, **필요할 때 로컬 Minikube 통합 테스트**. 5명 모두 상시 Minikube 가동 불필요.
 - EKS 계정 제공 전(약 **11/12 예정**)에는 Minikube에서 MVP를 완성하고, 제공 후 EKS 이식·검증. 데모데이는 **11/26 예정**.
 - **동일한 Helm Chart + 환경별 values**(`values-local.yaml`, `values-eks.yaml`) 및 이미지 공급 방식만 교체.
 - 프론트엔드는 **동일 출처 `/api` Reverse Proxy**를 통해 Agent API에 접근; MCP는 외부 비공개.
-- 5인 역할·PR/CI·로컬 부트스트랩·AWS 사전 질문·데모 백업 플랜을 추가.
+- 팀원별 담당자 할당과 무관한 PR/CI 규칙·로컬 부트스트랩·AWS 사전 질문·데모 백업 플랜을 유지.
 - 기존 **OOMKilled 판정 정정**, MCP Tool 6개 계약, Read-only/RBAC, MVP 제외 범위 유지.
 
 
@@ -110,7 +114,7 @@ EKS / Minikube 단일 클러스터
 - `copilot-system` Namespace는 Helm 설치 시 생성 가능(`--create-namespace`). **`demo` Namespace는 Role/RoleBinding 생성 전에 별도로 준비**한다. 두 Namespace를 혼동하지 않는다.
 
 
-## 5. GitHub 공유와 5인 로컬 개발 전략 (v1.1 추가)
+## 5. GitHub 공유와 로컬 개발 전략
 
 ### 5.1 무엇을 GitHub에 올리고, 무엇을 올리지 않는가?
 
@@ -123,20 +127,20 @@ EKS / Minikube 단일 클러스터
 
 **원칙:** Minikube 환경을 업로드하는 게 아니라 **동일한 환경을 재현할 수 있는 코드와 선언형 설정**을 공유한다. 각 팀원의 로컬 Minikube 클러스터는 서로 독립적이다. 실제 Kubernetes 리소스 상태는 Git으로 동기화되지 않는다.
 
-### 5.2 담당 영역에 따른 개발 모드
+### 5.2 컴포넌트 유형에 따른 개발 모드
 
-| 담당 | 평소 실행 | Minikube 사용 |
+| 컴포넌트/작업 | 평소 실행 | Minikube 사용 시점 |
 | --- | --- | --- |
-| ① 팀장 / Agent | 로컬 FastAPI + **Mock MCP** + Mock/실제 LLM | Agent↔실제 MCP 통합 시 |
-| ② MCP / Kubernetes | 로컬 MCP SDK + Mock Kubernetes API | 실제 API/RBAC/로그 조회 확인 시 자주 |
-| ③ Frontend | Vite + Mock `/api/chat` 또는 로컬 Agent | 통합 UI/발표 리허설 때 |
-| ④ 인프라 / DevOps | Docker, Helm, CI, 스크립트 | **주 담당**, 표준 재현 절차 유지 |
-| ⑤ Demo / QA | Demo App 로컬 실행 + fixture·테스트 | 장애 시나리오 재현 시 자주 |
+| Agent API | 로컬 FastAPI + Mock MCP + Mock/실제 LLM | Agent↔실제 MCP 통합 시 |
+| MCP Server | MCP SDK + Mock Kubernetes Client | 실제 Kubernetes API·RBAC 확인 시 |
+| Frontend | Vite + Mock `/api/chat` 또는 로컬 Agent API | UI 통합 및 시연 리허설 시 |
+| 인프라/배포 | Docker, Helm, CI, 실행 스크립트 | Helm/RBAC/네트워크 검증 시 |
+| Demo/테스트 | Demo App + pytest + Mock fixture | 실제 장애 재현·회귀 테스트 시 |
 
-- **상시 가동 강제 없음:** 개별 개발 단계는 각자의 프로세스로 실행하고 Mock으로 협업한다.
-- **로컬 통합 테스트:** 변경이 실제 리소스·MCP·네트워크와 만나는 시점에 각자의 Minikube에서 Helm 배포.
-- **AWS 최종 검증:** 클라우드 계정을 받은 뒤에는 **공용 EKS 클러스터 하나**를 팀이 함께 사용(접근 가능 여부는 동아리 확인).
-- 전체 클러스터를 모든 팀원 PC에 필수로 배포하지 않아도 되지만, **최소한 DevOps/QA 담당자와 팀장**은 통합 시연이 가능한 경로를 이해한다.
+- **상시 Minikube 가동 강제 없음:** 각 컴포넌트는 로컬 프로세스와 Mock으로 독립 개발한다.
+- **로컬 통합:** 실제 리소스·네트워크·권한을 다룰 때 Minikube에 동일 Chart로 배포한다.
+- **AWS 최종 검증:** 제공받은 EKS 환경 한 곳에서 통합 검증한다(클러스터 제공 형태는 운영진 확인).
+- 전체 클러스터를 모두가 상시 실행할 필요는 없지만, 시스템 전체를 재현하는 스크립트와 Runbook은 모든 구성원이 사용할 수 있어야 한다.
 
 ### 5.3 개발 3단계와 합격 기준
 
@@ -146,11 +150,11 @@ EKS / Minikube 단일 클러스터
 
 ### 5.4 Mock 연동 규칙
 
-- MCP 담당자는 `docs/TOOL_CONTRACTS.md`와 `tests/contracts/fixtures/`에서 성공·오류·OOMKilled 샘플 제공.
-- Agent 담당자는 실제 MCP가 없어도 위 fixture를 통해 Agent Loop 테스트.
-- Frontend 담당자는 `docs/AGENT_API.md`의 `POST /api/chat` 응답을 Mock해 UI 구현.
-- Demo/QA 담당자는 fixture가 **실제 Kubernetes 관측 구조를 반영하는지** 확인.
-- 계약 변경은 Agent/MCP/Frontend 담당자가 함께 승인하고, Mock·테스트를 같은 PR에서 갱신.
+- `docs/TOOL_CONTRACTS.md`와 `tests/contracts/fixtures/`에 MCP Tool별 성공·오류·OOMKilled 응답을 버전 관리한다.
+- Agent API는 실제 MCP 없이 fixture로 Agent Loop를 테스트할 수 있어야 한다.
+- Frontend는 `docs/AGENT_API.md`의 `POST /api/chat` 스키마를 Mock하여 개발한다.
+- fixture는 Kubernetes 관측 구조를 반영해야 하며, 실제 조회 응답과 계약 테스트로 비교한다.
+- 계약 변경 시 관련 API 명세, fixture, 테스트, 구현을 같은 변경 묶음에서 갱신하고 영향 컴포넌트의 리뷰를 받는다.
 
 ---
 
@@ -173,6 +177,7 @@ EKS / Minikube 단일 클러스터
 - `get_pod_logs.tail_lines` 기본 100, 최대 200. `previous` 기본 false. 반환 바이트 최대 16 KiB, 초과 시 `truncated=true`.
 - `list_events.limit` 기본 30, 최대 50; 시간 역순 정렬. Kubernetes Event는 best-effort 보조 정보이며 없다고 장애가 없다는 뜻은 아니다.
 - `list_pods`는 대상 Namespace 내 Pod 전체를 조회할 수 있으며, 어떤 Pod가 어느 앱에 속하는지는 Label/Selector/ownerReferences 정보를 사용하여 식별한다.
+- **Deployment를 임의로 추정하지 않는다.** Pod의 ownerReferences에서 ReplicaSet을 찾고, `get_replicasets(namespace)`의 ReplicaSet ownerReferences에서 Deployment 이름을 확인한 후에 `get_deployment`를 호출한다. Pod/ReplicaSet이 Deployment에 속하지 않을 수도 있음을 허용한다.
 - 로그 및 Event 본문은 신뢰할 수 없는 데이터로 취급하고 민감정보 마스킹 및 크기 제한을 적용한다.
 - API 응답 정규화에는 `containerStatuses`의 여러 컨테이너, 누락/`null` 필드, 현재 `Waiting` vs 직전 `Terminated` 상태를 반영한다. Pod의 `phase=Running`과 특정 컨테이너의 `CrashLoopBackOff`는 양립할 수 있다.
 
@@ -219,6 +224,8 @@ Tool별 `data` 구조는 달라도 최상위 형식은 동일하게 한다. `obs
     "name": "backend-abc123",
     "phase": "Running",
     "node": "worker-1",
+    "labels": {"app": "backend"},
+    "ownerReferences": [{"kind": "ReplicaSet", "name": "backend-6bd87f9c5b"}],
     "containers": [
       {
         "name": "backend",
@@ -260,6 +267,8 @@ Tool별 `data` 구조는 달라도 최상위 형식은 동일하게 한다. `obs
   }
 }
 ```
+
+`get_replicasets`의 `data.items[]`에는 최소한 `name`, `ownerReferences`(Deployment가 있는 경우), `desiredReplicas`, `readyReplicas`를 포함한다. 이를 통해 Pod → ReplicaSet → Deployment 소유 관계를 추적한다. **Pod가 StatefulSet/Job 소속이거나 소유자가 없는 경우에는 Deployment가 존재한다고 가정하지 않는다.**
 
 `OOMKilled`는 위 Event의 존재를 가정하지 않고 `containerStatuses[].lastState.terminated.reason`으로 확인한다. Event API 버전(core/v1 또는 events.k8s.io/v1)에 따른 필드 차이는 MCP 내부에서 통일하며, 본 프로젝트의 첫 구현은 Python Client의 core/v1 Event 조회 경로를 사용한다.
 
@@ -334,7 +343,7 @@ POST /api/chat
 1. Demo app의 메모리 사용량을 제한보다 크게 만들어 OOM 종료를 재현한다.
 2. Agent가 `list_pods`로 문제가 있는 Pod를 찾는다.
 3. `get_pod`에서 해당 컨테이너의 `lastTerminationReason = OOMKilled`, 재시작 횟수와 종료 시각을 확인한다.
-4. `get_deployment`에서 대상 컨테이너의 메모리 제한과 설정을 조회한다.
+4. Deployment 이름을 모르는 경우 Pod ownerReferences → `get_replicasets`를 통해 Deployment를 찾고, 존재하는 경우에만 `get_deployment`로 메모리 제한을 확인한다. `get_pod` 자체의 컨테이너 제한 정보도 근거로 사용할 수 있다.
 5. 필요에 따라 `list_events`(예: `BackOff`) 또는 `get_pod_logs`로 보조 근거를 확인한다.
 6. 사용자에게 **관측 사실 / 가능한 원인 / 권장 확인 사항**을 분리해서 알려준다.
 7. Event가 없어도 위 `lastTerminationReason` 정보로 OOM 종료 자체는 판별한다. 그 정보도 없으면 불확실성을 표시한다.
@@ -402,14 +411,14 @@ kubernetes-ai-ops-copilot/
 
 ## 12. 로컬 Minikube 실행·검증 표준 절차 (v1.1 추가)
 
-### 11.1 준비 사항
+### 12.1 준비 사항
 
-- 각 개발 PC: Git, Docker Desktop/Engine, Python 3.12, Node.js(프론트엔드 담당), `kubectl`, Helm. Minikube는 실제 Kubernetes 통합 테스트를 수행할 사람만 필요.
+- 각 개발 PC: Git, Docker Desktop/Engine, Python 3.12, Node.js(Frontend 개발 시), `kubectl`, Helm. Minikube는 실제 Kubernetes 통합 테스트를 수행할 사람만 필요.
 - 개발 OS: macOS/Windows/Linux 가능. Windows에서는 WSL2 + Docker 연동 등 팀에서 **검증한 하나의 절차**를 README에 별도 기록.
 - API 없이 시작: Agent는 Mock MCP, Frontend는 Mock `/api/chat`을 사용.
 - 실제 LLM 확인 때만 OpenAI API 키 사용; 키는 Git에 커밋하지 않고 로컬 `.env` 또는 안전한 시크릿 주입으로 설정.
 
-### 11.2 Kubernetes 클러스터 부트스트랩
+### 12.2 Kubernetes 클러스터 부트스트랩
 
 ```bash
 # 1) 각자 PC에 로컬 Kubernetes 클러스터 생성/시작
@@ -423,7 +432,7 @@ kubectl get nodes
 kubectl create namespace demo --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-### 11.3 이미지 빌드·로드 및 Helm 설치 (수동 예시)
+### 12.3 이미지 빌드·로드 및 Helm 설치 (수동 예시)
 
 `values-local.yaml`에서 아래 이미지/태그와 `imagePullPolicy: IfNotPresent`를 사용하도록 **동일하게 설정**한 뒤 실행한다.
 
@@ -464,7 +473,7 @@ kubectl -n copilot-system port-forward svc/frontend 8080:80
 - `minikube image load`는 기본적으로 개인 클러스터에만 적용된다. 다른 팀원의 PC나 EKS로 이미지가 자동 전송되는 것은 아니다.
 - 위의 `helm upgrade --install`은 ServiceAccount/Role/RoleBinding 등 Chart 템플릿 구현이 완료되어야 정상 동작한다. `demo` Namespace를 별도로 생성한다.
 
-### 11.4 표준 개발 편의 명령 (DevOps 담당자가 구현)
+### 12.4 표준 개발 편의 명령 (구현 예정)
 
 ```bash
 make dev-up     # Minikube 확인 + 4개 이미지 빌드/로드 + Helm 설치
@@ -475,7 +484,7 @@ make test       # 전체 자동 테스트
 
 위 명령은 **팀 내 합의한 목표 인터페이스**이며, 실제 동작하도록 Makefile/scripts/README를 구현해야 한다. 초반에는 수동 명령을 먼저 검증하고 자동화한다.
 
-### 11.5 Kubernetes 상태 및 RBAC 검사
+### 12.5 Kubernetes 상태 및 RBAC 검사
 
 ```bash
 # Kubernetes 원본 JSON 조회
@@ -492,37 +501,37 @@ kubectl auth can-i delete pods -n demo \
 
 `kubectl auth can-i --as`는 **명령을 수행하는 주체에게 impersonation 권한이 있어야 한다**. 없으면 실제 MCP Pod의 ServiceAccount를 사용한 통합 테스트로 확인한다. 또한 다른 Namespace에 대한 조회는 실패해야 한다.
 
-### 11.6 로컬 개발 시 유의사항
+### 12.6 로컬 개발 시 유의사항
 
-- 프론트엔드 담당자는 Vite만 실행해도 되고, UI가 Agent API와 연결되어야 할 때 로컬 proxy 또는 Minikube를 사용한다.
+- Frontend는 Vite만 단독 실행해도 되고, UI가 Agent API와 연결되어야 할 때 로컬 proxy 또는 Minikube를 사용한다.
 - 로컬 FastAPI 단독 실행 시 `load_incluster_config()`를 그대로 사용하면 작동하지 않는다. **Mock Kubernetes Client를 주입**하거나, 개발자 kubeconfig 기반 로컬 Client를 별도 개발 모드로 사용한다. 실제 배포 모드는 반드시 in-cluster ServiceAccount를 사용한다.
 - macOS Apple Silicon(ARM64)에서 생성한 이미지는 EKS의 AMD64 노드에서 실행되지 않을 수 있으므로, EKS 이전 시 **노드 아키텍처 확인 후** `linux/amd64` 또는 다중 아키텍처 이미지를 빌드한다.
 - 배포 대상 컨텍스트를 배포 전 확인한다. **로컬 테스트 명령을 EKS에 잘못 실행하지 않는다.**
 
-## 13. 5인 담당 영역
+## 13. 컴포넌트별 필수 구현 산출물 (담당자 정보 제외)
 
-| 역할 | 주요 소유 코드·산출물 | 기본 담당 |
+| 컴포넌트 | 기술적 산출물 | 최소 검증 |
 | --- | --- | --- |
-| ① 팀장 / Agent / 통합 | `agent-api/`, Agent Loop, OpenAI 연동, API 스키마, 통합 조율 | 팀장 |
-| ② MCP / Kubernetes API | `kubernetes-mcp/`, 6개 Tool, 정규화, 오류·안전 처리 | 팀원 2 |
-| ③ Frontend / UX | `frontend/`, 채팅·근거 카드·로딩/에러 UI, API 연결 | 팀원 3 |
-| ④ 인프라 / DevOps | `helm/`, Minikube/EKS, RBAC, Service/Ingress, CI | 팀원 4 |
-| ⑤ Demo / QA / 검증 | `demo-app/`, OOM/CrashLoop 테스트, Mock fixtures, 통합·회귀 테스트, 발표 재현 | 팀원 5 |
+| Agent API | `/api/chat`, Tool Calling, MCP Client, Agent Loop, 근거 검증 | Mock/실제 MCP 기반 멀티 Tool 조사 |
+| MCP Server | 6개 조회 Tool, 정규화, API 오류 처리 | Kubernetes Mock·실제 조회, 대상 외 Namespace 거부 |
+| Frontend | 채팅 입력/답변/근거/Tool 호출 이력 UI | Mock·실제 `/api/chat` 연동 |
+| Demo App | 정상 상태와 재현 가능한 OOMKilled | 재시작·종료 상태가 Kubernetes API에 남는지 확인 |
+| Kubernetes·CI | 공통 Helm Chart, 로컬/EKS values, 최소 권한 RBAC, CI | Minikube 설치·EKS 이식·CI 통과 |
 
-전원이 PR 리뷰와 EKS 통합 테스트에 참여하며 특정 담당자만 시스템 전체를 알고 있는 상황을 피한다.
+**실제 개인별 소유 영역/일정/상호 검토 관계는 `TEAM_ROLES_AND_HANDOFFS.md`에만 기록한다.**
 
-## 14. Git/PR/CI 협업 계약
+## 14. Git/PR/CI 공통 품질 기준
 
-- **단일 `main`**: 항상 실행 가능한 상태, 직접 push 금지(보호 브랜치 적용).
+- **단일 `main`**: 안정적인 상태 유지, 직접 push 금지(가능한 범위에서 보호 브랜치 적용; 플랜 제한 시 팀 규칙으로 준수).
 - **브랜치**: `feature/<issue>-<topic>`, `fix/<issue>-<topic>`, `docs/<issue>-<topic>`.
 - **커밋**: Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`).
-- **PR 기준**: 연관 Issue 링크, 변경 내용, 테스트 명령·결과, 화면 또는 로그 증거, 인터페이스 변경 여부. 최소 1명 승인 + CI 통과 후 squash merge.
-- **공유 계약 변경**: `docs/TOOL_CONTRACTS.md` 또는 `docs/AGENT_API.md`를 먼저 변경하고 영향받는 담당자(Agent/MCP/Frontend) 승인. Breaking change는 스키마 버전 업데이트.
+- **PR 기준**: 연관 Issue 링크, 변경 내용, 테스트 명령·결과, 화면 또는 로그 증거, 인터페이스 변경 여부. 최소 1명 승인 + CI 통과 후 squash merge(강제 적용 가능 여부는 저장소 플랜에 따름).
+- **공유 계약 변경**: `docs/TOOL_CONTRACTS.md` 또는 `docs/AGENT_API.md`를 먼저 변경하고 영향받는 컴포넌트의 리뷰. Breaking change는 스키마 버전 업데이트.
 - **PR 분리**: 각 기능은 작게 분리하고, 변경 범위가 큰 경우 API 계약 PR → 컴포넌트 구현 PR 순서로 합친다.
 - **리뷰 규칙**: 자기 PR을 혼자 승인하지 않는다. CI 완료 전 merge 금지. Minikube 통합에 영향이 있으면 PR에 재현 명령/실제 확인 결과 기록.
 - **CI**: Python lint/test, Frontend build/test, Helm lint/template, Docker build 가능 여부. **모든 PR에서 4개 이미지를 레지스트리로 푸시하거나 EKS에 자동 배포하지 않는다.**
 - **이미지 배포**: 로컬은 `minikube image load`; EKS는 **GHCR(공개 이미지 여부·패키지 접근 정책 확인) 또는 ECR(동아리 제공 권한 확인)** 중 팀이 접근 가능한 하나의 레지스트리 선택. 이미지 태그는 commit SHA 또는 release 태그를 사용한다.
-- **매일 작은 단위로 커밋**, 주 2회 15~20분 동기화 + 비동기 진행 공유. 장애나 차단 이슈는 GitHub Issue 등록.
+- **작은 단위로 커밋**, 주 2회 15~20분 동기화 + 비동기 진행 공유. 장애나 차단 이슈는 GitHub Issue 등록.
 - **DoD(완료 조건)**: 실행됨 + 자동 테스트 + 문서 최신화 + PR 리뷰 + 통합 재현 근거.
 
 ## 15. 개발 일정과 로컬→EKS 전환 (v1.1 개정)
@@ -548,7 +557,7 @@ kubectl auth can-i delete pods -n demo \
 
 ## 16. EKS 전환 및 동아리 계정 확인 체크리스트 (v1.1 추가)
 
-### 14.1 동아리에 반드시 사전 확인할 사항
+### 16.1 동아리에 반드시 사전 확인할 사항
 
 1. **IAM 계정만 제공하는가, 이미 구성된 EKS 클러스터까지 제공하는가?** (IAM 계정이 곧 EKS 클러스터는 아님)
 2. 팀이 **직접 EKS/VPC/Subnet/Node Group 생성**해야 하는가? 아니면 기존 공용 클러스터의 Namespace를 사용할 수 있는가? Namespace 생성 권한 및 **2개 Namespace(`copilot-system`, `demo`) 사용 가능 여부**도 확인한다.
@@ -556,7 +565,7 @@ kubectl auth can-i delete pods -n demo \
 4. AWS **리전, 허용 리소스 종류/크기, 예산·비용 상한, 정리 기한**, 팀원별 접근 가능 시간은?
 5. 외부 발표 접근은 port-forward로 충분한가, **Ingress·도메인·TLS/Load Balancer**를 동아리가 제공하는가?
 
-### 14.2 EKS 전환 전에 준비할 것
+### 16.2 EKS 전환 전에 준비할 것
 
 - `helm/kubernetes-ai-ops-copilot/`의 공통 템플릿 유지; `helm/values-local.yaml`과 `helm/values-eks.yaml`의 차이를 리뷰.
 - **이미지 공급 전략 확정**: EKS에서 접근 가능한 GHCR 또는 ECR에 이미지를 푸시. EKS는 Minikube의 로컬 Docker 이미지에 접근하지 못함.
@@ -566,7 +575,7 @@ kubectl auth can-i delete pods -n demo \
 - OpenAI API Key는 Kubernetes Secret로 주입(Helm values/Git 저장 금지). EKS Pod에서 외부 LLM API로 **Outbound 연결 가능 여부** 검증.
 - Helm 설치 권한과 MCP Pod의 **조회 전용 권한**을 구분한다. **팀원의 IAM 권한과 MCP Pod의 ServiceAccount 권한은 별개**다.
 
-### 14.3 EKS 배포(조건부 예시)
+### 16.3 EKS 배포(조건부 예시)
 
 ```bash
 # 운영진이 알려준 리전/클러스터명 및 권한이 준비된 이후에만 실행
@@ -589,7 +598,7 @@ kubectl get pods -n demo
 - **IAM 계정이 제공되지 않았거나 클러스터 생성 권한이 없는 상태에서 리소스를 임의 생성하지 않는다.** 먼저 제공 범위/비용 한도를 합의한다.
 - 비용이 붙을 수 있는 EKS·EC2·Load Balancer·NAT Gateway·ECR 등은 종료 후 잔여 자원을 확인한다.
 
-### 14.4 장애 시 데모 대체 경로
+### 16.4 장애 시 데모 대체 경로
 
 1. **최우선:** EKS에서 실제 OOMKilled → Agent/MCP가 상태 조회 → 근거 있는 답변 시연.
 2. **예비:** EKS 접근/비용/네트워크 문제 발생 시, 검증된 **로컬 Minikube**에서 같은 Chart/Scenario 시연.
@@ -611,25 +620,18 @@ kubectl get pods -n demo
 - [ ] 각 팀원이 `README`만 보고 자신의 컴포넌트를 실행할 수 있으며 통합 담당자가 `scripts/dev-up.sh` 등으로 전체 배포를 재현할 수 있음.
 - [ ] README, Runbook, CI, 발표 시연 절차가 최신화됨.
 
-## 18. 첫 회의에서 결정·확인할 사항
+## 18. 착수 전 확인 체크리스트 (담당자 배정 제외)
 
-### 팀에서 바로 채택할 기본안
+- [ ] GitHub Monorepo 생성 및 기본 CI 준비
+- [ ] `docs/TOOL_CONTRACTS.md`와 `docs/AGENT_API.md`를 계약의 단일 기준으로 채택
+- [ ] Mock 기반 컴포넌트 독립 실행 절차 검증
+- [ ] `copilot-system`/`demo` Namespace와 서비스 DNS 설정 확정
+- [ ] `values-local.yaml`·`values-eks.yaml` 분리 원칙 확인
+- [ ] Minikube MVP 목표(11/11) 및 EKS 제공 후 검증 목표 공유
+- [ ] AWS 제공 날짜·권한·리전·예산·리소스 정리 일정 확인
+- [ ] 발표 네트워크 접근 방식(port-forward 또는 접근 제어가 있는 Ingress) 확인
 
-- **GitHub Monorepo 1개**, `main` 보호, Issue/Feature Branch/PR/리뷰/CI 기반 협업.
-- **컴포넌트별 독립 개발 + Mock → 로컬 Minikube 통합 → EKS 최종 검증**.
-- **공통 Helm Chart 하나**, 두 환경 values 분리. Minikube 실행 인스턴스를 Git에 공유하지 않음.
-- **5인 역할 분담은 「5인 담당 영역」 절의 코드 소유 영역을 기준**으로 하되 실제 담당자 배치는 첫 회의 때 확정.
-- **11/11까지 로컬 MVP 완성**, AWS 제공 이후 EKS 배포를 진행.
-
-### 팀원·운영진 확인이 필요한 사항
-
-1. 5명의 담당자 및 페어 리뷰 상대, GitHub 접근 권한, 첫 Issue 할당.
-2. 팀 Repository/Notion 링크, 정기 회의·코드 리뷰 시간, 각 팀원 OS 및 로컬 사양.
-3. OpenAI API 프로젝트/키·비용 관리자, Mock/실제 LLM 전환 시점.
-4. **동아리 AWS 제공 정확한 날짜, IAM 권한 및 EKS 제공 형태**, 팀 리전/예산/자원 종료 책임자.
-5. 발표 시 네트워크 접근 방식(port-forward vs 동아리 제공 Ingress)과 백업 시연 담당.
-
-**첫 회의의 완료 조건:** 5명 전원 역할·첫 GitHub Issue·담당 파일 경로·최초 테스트 방법·막힌 점 공유 방식이 정해진 상태.
+**인적 배정, 개인별 첫 Issue, 리뷰 상대, OpenAI API 계정 소유·관리 책임은 별도 `TEAM_ROLES_AND_HANDOFFS.md`에서 관리한다.**
 
 ## 19. 참고 자료
 
@@ -644,3 +646,15 @@ kubectl get pods -n demo
 - Helm Chart 공식 문서: https://helm.sh/docs/topics/charts/
 - Amazon EKS Access Entry: https://docs.aws.amazon.com/eks/latest/userguide/access-entries.html
 - OpenAI model/tool calling: https://developers.openai.com/api/docs/models/gpt-5-mini
+
+
+---
+
+## 문서 간 우선순위
+
+- **기술 규칙·MCP/Agent 계약:** 이 문서와 세부 `docs/TOOL_CONTRACTS.md`·`docs/AGENT_API.md` (세부 JSON 필드는 계약 문서가 우선)
+- **PR·Issue·회의·일반 협업 절차:** `docs/COLLABORATION_GUIDE.md`
+- **개인별 책임·소유 코드·인수인계/협력 구간:** `docs/TEAM_ROLES_AND_HANDOFFS.md`
+- **기술 의사결정 변경 내역:** `docs/DECISIONS.md`
+
+상충하는 규칙이 생기면 GitHub Issue/PR로 논의하고 원본 문서를 먼저 수정한 후 구현한다.
