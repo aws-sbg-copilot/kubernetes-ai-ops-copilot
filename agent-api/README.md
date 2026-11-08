@@ -1,0 +1,216 @@
+# Agent API
+
+사용자의 Kubernetes 장애 질문을 받아 LLM의 Tool 요청을 검증하고, MCP 조회 결과를 바탕으로 근거와 권장 확인 사항을 반환하는 백엔드입니다. Python 3.12, FastAPI, Pydantic을 사용하며, 단일 클러스터의 지정된 Namespace에 대한 **Read-only 진단 MVP**를 목표로 합니다.
+
+## 현재 상태
+
+현재는 **HTTP API 기반 구현 단계**입니다. Python 3.12 패키지·설정 로더, FastAPI 시작 시 설정 검증, `/healthz`와 `/api/chat`, 설정·API 계약 테스트를 구현했습니다. 실제 Agent Loop, 외부 Client 및 Dockerfile은 미구현입니다.
+
+`/api/chat`의 입력 검증과 Orchestrator 위임 경계는 동작합니다. 기본 Orchestrator는 미연결 상태이므로 유효한 요청에 **503**을 반환하며 진단 결과를 만들지 않습니다. 정상·근거 부족 응답은 테스트에서 합성 Mock으로 검증합니다. 실제 LLM/MCP Client 의존성은 해당 구현 단계에서 SDK 호환성을 확인해 추가합니다.
+
+### 개발 환경 준비
+
+[uv](https://docs.astral.sh/uv/)를 설치한 후 저장소 루트에서 실행합니다. Python 버전은 `.python-version`으로 3.12를 선택하며 `requires-python`도 3.12 계열로 제한합니다.
+
+```bash
+cd agent-api
+uv python install 3.12
+uv sync --locked
+uv run --locked pytest
+uv build
+```
+
+`uv.lock`은 전이 의존성까지 고정합니다. 의존성 변경 시 `uv lock`으로 갱신하고 명세와 lockfile을 함께 리뷰합니다. `uv sync --locked`는 명세와 lockfile이 어긋나면 실패합니다. [uv 동기화 문서](https://docs.astral.sh/uv/concepts/projects/sync/)
+
+### 로컬 서버 실행
+
+`agent-api/`에서 실행합니다. 아래 모델명은 API 기반 확인용 합성 값이며 실제 LLM 호출에 사용하지 않습니다. MCP의 로컬 8000 포트와 충돌하지 않도록 Agent는 8001을 사용합니다.
+
+```bash
+LLM_MODEL=synthetic-model uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8001
+```
+
+다른 터미널에서 `curl http://127.0.0.1:8001/healthz`로 `{"status":"ok"}`를 확인할 수 있습니다. Frontend의 `/api` 프록시 대상은 `http://127.0.0.1:8001`로 설정합니다. 이 변경에는 Frontend 프록시 설정 수정이 포함되지 않습니다.
+
+설정은 FastAPI lifespan에서 시작 시 한 번 로드하며 실패하면 서버 시작을 중단합니다. 프로젝트 루트나 현재 디렉터리의 `.env`를 자동 탐색하지 않습니다. 직접 설정을 로드할 때는 다음을 사용합니다.
+
+```python
+from app.core.config import load_settings
+
+settings = load_settings()  # 프로세스 환경변수 사용, LLM_MODEL 필수
+# settings = load_settings("../.env")  # 명시한 파일보다 환경변수가 우선
+```
+
+실제 키 없이 합성 모델명으로 설정 검증·Mock 개발이 가능합니다. `OPENAI_API_KEY`의 빈 문자열은 `None`으로 처리하며, 실제 LLM Client 구현 시 키 존재 여부를 검사해야 합니다. 키는 `SecretStr`로 보관하고 일반 직렬화와 설정 객체 repr에서 제외합니다. 검증 오류 문자열에서도 입력값을 숨기지만 오류 객체 전체나 설정 전체를 로그에 남기지 않습니다.
+
+## 먼저 읽을 문서
+
+| 문서 | 용도 |
+| --- | --- |
+| [루트 개발 지침](../AGENTS.md), [Agent 개발 지침](AGENTS.md) | 프로젝트 범위, 안전 규칙, 개발 방식 |
+| [공유 계약](../docs/contracts.md) | Frontend ↔ Agent 및 Agent ↔ MCP 데이터 계약의 기준 |
+| [전체 아키텍처](../docs/architecture.md) | 시스템 흐름, 배포, Namespace 및 RBAC 경계 |
+| [Agent 아키텍처](docs/architecture.md) | 내부 모듈 책임과 의존성 |
+| [API](docs/api.md) | 입력 검증 및 응답 직렬화 |
+| [AI Agent](docs/ai-agent.md) | 실행 루프, LLM 연동, 호출·시간 제한 |
+| [MCP Client](docs/mcp-clients.md) | Tool 발견·호출, 결과 검증, 오류 처리 |
+| [Tool Adapter](docs/tool-adaptor.md) | MCP Tool과 LLM Function Tool 간 변환 |
+| [테스트 문서](docs/test.md) | 설정 테스트 실행 및 검증 범위 |
+
+하위 설계 문서의 예시와 공유 계약이 다르면 **공유 계약을 기준으로 구현**합니다. 현재 개발 전에 정리할 차이는 다음과 같습니다.
+
+- API 문서의 Namespace allowlist 설명은 MVP에서 `namespace == TARGET_NAMESPACE`로 제한합니다. 응답 상태와 HTTP 오류는 공유 계약의 전체 정의를 따릅니다.
+- Adapter 문서의 `get_pod` 입력 예시는 `name`을 사용하지만 공유 계약은 `pod_name`입니다. 결과 예시도 공통 payload 전체를 적용해야 합니다.
+- Agent 문서의 인증 관련 메모는 구현 요구사항이 아닙니다. 사용자 인증 시스템은 MVP 범위 밖입니다.
+
+## 책임과 처리 흐름
+
+```text
+Frontend → POST /api/chat → API → Agent Orchestrator
+                                  ├─ LLM Client → OpenAI Responses API
+                                  ├─ Tool Adapter → Tool 정의·호출·결과 변환
+                                  ├─ MCP Client → MCP Server → Kubernetes API
+                                  └─ Evidence → 관측 근거 구성·검증
+                         ← 최종 JSON 응답
+```
+
+1. API가 Pydantic으로 질문과 Namespace를 검증합니다.
+2. MCP Client가 허용된 서버에서 Tool을 발견하고, Adapter가 허용된 Tool의 정의를 LLM용으로 변환합니다.
+3. Orchestrator가 LLM 판단을 요청합니다. Tool 요청이 있으면 이름, JSON 인자, 입력 스키마, Namespace 및 남은 실행 한도를 검사합니다.
+4. MCP Client가 공식 SDK로 Tool을 실행합니다. 초기 구현은 순차 호출을 기본으로 합니다.
+5. 결과를 검증하고 관측 근거를 구성합니다. Tool 결과를 원래 `call_id`에 연결하여 LLM에 전달합니다.
+6. 추가 조회가 필요하면 한도 안에서 반복하고, 최종 답변과 근거를 검증해 반환합니다. 실패나 한도 초과를 성공으로 표시하지 않습니다.
+
+API 계층은 Orchestrator에 위임하며 LLM/MCP Client를 직접 호출하지 않습니다. Adapter는 변환과 검증만 담당하고 외부 통신을 하지 않습니다. Agent API는 Kubernetes API를 직접 호출하지 않으며, Kubernetes 조회·정규화는 MCP Server가 담당합니다.
+
+## 목표 모듈 구조
+
+아래는 `AGENTS.md`에 정의된 **목표 구조**입니다. 현재 `main.py`, API 라우트·스키마·의존성, `core/config.py`·`exceptions.py`, Agent 인터페이스와 결과 스키마를 구현했습니다. 실제 실행 루프 및 나머지 기능 모듈은 구현 예정입니다.
+
+```text
+src/app/
+├── main.py                  # FastAPI 진입점
+├── api/
+│   ├── routes/              # HTTP 엔드포인트
+│   ├── schemas/             # 요청·응답 DTO
+│   └── dependencies.py      # 의존성 주입
+├── agent/
+│   ├── orchestrator.py      # LLM/MCP 실행 루프
+│   ├── limits.py            # 호출 횟수·시간 제한
+│   └── prompts.py           # 시스템 프롬프트
+├── tool_adapter/
+│   ├── adapter.py           # Tool 정의·호출·결과 변환
+│   └── schemas.py
+├── mcp/
+│   ├── client.py            # 공식 MCP SDK 통신
+│   ├── registry.py          # 서버·Tool 등록
+│   └── schemas.py
+├── llm/
+│   ├── client.py            # OpenAILLMClient
+│   └── schemas.py
+├── evidence/
+│   ├── builder.py           # 실제 결과 기반 근거 구성
+│   ├── validator.py         # 스키마·필드·값 검증
+│   └── schemas.py
+└── core/
+    ├── config.py            # Pydantic Settings
+    ├── exceptions.py
+    └── logging.py
+```
+
+외부 Client는 인터페이스를 통해 주입하여 Mock으로 교체할 수 있게 구성합니다. 모듈 간 순환 의존성을 만들지 않습니다.
+
+## HTTP 계약
+
+### `POST /api/chat`
+
+요청 형식의 합성 예시입니다.
+
+```json
+{
+  "question": "backend Pod가 왜 재시작돼?",
+  "namespace": "demo"
+}
+```
+
+- `question`: 문자열, 1~1000자, 공백만 있는 입력 금지.
+- `namespace`: 서버의 `TARGET_NAMESPACE`와 일치해야 하며 Agent 실행 전에 검사.
+- Frontend는 `Content-Type: application/json`과 상대 URL `/api/chat`을 사용. Vite/Nginx의 `/api` 프록시로 연결.
+
+| 응답 필드 | 계약 |
+| --- | --- |
+| `trace_id` | 요청 추적용 문자열 |
+| `status` | `answered`, `insufficient_evidence`, `error` |
+| `answer` | 사용자에게 표시할 설명 |
+| `evidence` | `{tool, resource, field, value}` 배열. 검증된 관측 사실만 포함 |
+| `tool_calls` | 실제 실행한 Tool 이력. `{tool, status}` 배열, 상태는 `success` 또는 `error` |
+
+근거가 부족해도 HTTP 200과 `insufficient_evidence`를 반환할 수 있습니다. 입력 타입·길이 위반은 422, 허용되지 않은 Namespace는 403, LLM/MCP 서비스 장애 등 처리 실패는 적절한 5xx로 처리합니다. FastAPI의 기본 422 응답과 ChatResponse 형식을 혼동하지 않습니다. 오류에 내부 스택이나 비밀값을 포함하지 않습니다.
+
+### `GET /healthz`
+
+프로세스 생존 확인용으로 구현합니다. LLM이나 MCP를 호출하지 않으며, HTTP 200이 외부 서비스의 정상 작동을 보장하지 않습니다. 응답 JSON 세부 필드는 구현 시 정합니다.
+
+MVP는 요청 완료 후 JSON을 반환하며, 실시간 스트리밍·WebSocket·영속 채팅 DB는 포함하지 않습니다.
+
+## MCP와 근거 검증
+
+프로젝트의 공식 MCP Python SDK v2 및 Streamable HTTP 사용 방침을 따릅니다. 구체적인 SDK 버전과 API는 구현 시 공식 예제로 확인하고 고정합니다. 연결·핸드셰이크·JSON-RPC·HTTP 헤더를 직접 조합하지 않습니다.
+
+허용할 Tool은 `list_pods`, `get_pod`, `get_pod_logs`, `list_events`, `get_deployment`, `get_replicasets`의 6개입니다. 발견한 Tool이라도 명시적으로 허용되지 않았으면 LLM에 노출하거나 실행하지 않습니다. 입력·출력의 전체 정의는 [공유 계약](../docs/contracts.md)을 따릅니다.
+
+- 프로젝트 payload의 `schema_version`, `ok`, `observed_at`, `namespace`와 성공 시 `data`, 실패 시 `error`를 검증합니다. MCP 프로토콜 wrapper와 구분합니다.
+- SDK의 구조화된 결과를 우선 사용하고, 제공된 `outputSchema`와 프로젝트 계약을 검증합니다. `isError: true`, `ok: false`, 프로토콜 오류, 잘못된 스키마를 정상 결과로 취급하지 않습니다.
+- `evidence.field`는 원본 Kubernetes 필드 경로를 설명하는 표기입니다. 정규화 결과와 명시적으로 매핑하여 값이 일치하는지 검증합니다. 예를 들어 `get_pod`의 컨테이너별 `lastTerminationReason`은 원본 `lastState.terminated.reason`에 대응합니다.
+- OOMKilled의 직접 근거는 컨테이너의 `lastState.terminated.reason == "OOMKilled"`입니다. Exit code 137이나 Event만으로 확정하지 않으며, OOM 종료 확인과 메모리 누수 같은 근본 원인 추정도 구분합니다.
+- Pod → ReplicaSet → Deployment 관계는 `ownerReferences`로 확인합니다. 이름을 잘라 소유자를 추측하지 않습니다.
+- 누락 필드와 명시적인 `null`을 구분합니다. 실제 관측되지 않은 필드·값을 LLM이 생성해도 근거로 채택하지 않습니다.
+- 로그는 기본 100줄, 최대 200줄·16 KiB, Event는 기본 30개·최대 50개라는 공유 제한을 준수합니다.
+
+## 설정 계획과 실행 한도
+
+`core/config.py`의 `Settings`가 다음 값을 로드하고 검증합니다. 기준은 [루트 환경변수 예시](../.env.example)와 [Agent 설계](docs/ai-agent.md)입니다.
+
+| 환경변수 | 값 또는 초기 기준 |
+| --- | --- |
+| `OPENAI_API_KEY` | 실제 LLM 연동 시 런타임에 주입. 저장소에 비밀값 기록 금지 |
+| `LLM_MODEL` | 필수 설정, 코드에 모델명 하드코딩 금지. 루트 예시의 모델명은 고정 기본값이 아님 |
+| `TARGET_NAMESPACE` | 초기 대상 `demo` |
+| `MCP_SERVER_URL` | 루트 로컬 예시 `http://localhost:8000/mcp`; 클러스터 목표 `http://kubernetes-mcp:8000/mcp` |
+| `AGENT_MAX_LLM_CALLS` | 6 |
+| `AGENT_MAX_MCP_CALLS` | 8 |
+| `AGENT_REQUEST_TIMEOUT_SECONDS` | 60초 |
+| `MCP_TOOL_TIMEOUT_SECONDS` | 10초 |
+
+루트 `.env.example`에 실행 한도 4개도 포함되어 있습니다. 로컬 Agent와 MCP를 같은 호스트에서 실행할 때는 포트가 충돌하지 않도록 정하고, 실제 MCP 주소를 설정합니다. 위 Service DNS는 브라우저 접속 주소가 아닙니다.
+
+설정 로더는 호출 시 모델명, Namespace 형식, HTTP(S) MCP 주소, 양수 호출 횟수와 유한한 양수 타임아웃을 검증합니다. MCP 주소의 사용자명·비밀번호 및 fragment는 거부합니다. FastAPI lifespan에서 로드한 설정을 앱 상태에 보관하고 라우터에 주입합니다.
+
+실행 시 한도 집행은 Orchestrator 구현 단계의 책임입니다. 최종 답변을 위한 호출도 LLM 한도에 포함하고, 한 번의 LLM 응답에 여러 Tool 요청이 있으면 각각 MCP 호출로 계산합니다. 실패·재시도도 한도를 우회하지 않아야 합니다. 전체 제한 시간에는 Tool 발견, LLM, MCP, 응답 처리를 포함하며 개별 호출 제한보다 남은 전체 시간을 우선합니다. 한도 도달 후 추가 호출하지 않습니다.
+
+## 개발 순서와 검증 목표
+
+1. Python 3.12 의존성 명세·lockfile, 패키지 및 설정 로더를 준비합니다.
+2. 공유 계약에 맞춘 Pydantic DTO, `/healthz`, `/api/chat`과 Mock Orchestrator를 구현합니다.
+3. Mock LLM/MCP를 주입해 Adapter, 순차 Agent Loop, 실행 한도, Evidence 검증을 구현합니다.
+4. 실제 LLM Client와 공식 SDK MCP Client를 연결하고 계약 테스트를 수행합니다.
+5. 로컬 Mock 검증 후 Minikube에서 실제 MCP·Kubernetes 및 Frontend 프록시 연동을 검증합니다.
+
+합성 fixture를 사용하며 실제 운영 로그를 테스트 데이터로 복사하지 않습니다. 필요한 테스트는 다음과 같습니다.
+
+- **단위:** 잘못된 질문·Namespace·Tool 인자, 누락/null·다중 컨테이너, `call_id` 연결, 호출/시간 한도, timeout·부분 실패·재시도, 허위 근거 및 프롬프트 인젝션 방어.
+- **계약:** `/api/chat` 필드·HTTP 상태, MCP 6개 Tool의 인자·공통 payload·오류, 정규화 결과와 Evidence 매핑 일치.
+- **통합:** SDK Tool 발견·호출, 실제 OOMKilled 종료 상태와 답변 근거 일치, 타 Namespace 접근 거부, MCP ServiceAccount의 쓰기 권한 거부, Vite/Nginx `/api` 프록시 통과.
+
+현재 `tests/test_config.py`에서 설정을, `tests/test_api.py`에서 lifespan과 HTTP 계약을 검증합니다. 실제 Agent/MCP 테스트는 구현 단계에 추가하며, Mock 성공과 실제 Kubernetes 통합 성공을 구분해 보고합니다.
+
+## 보안 및 협업
+
+- Pod 로그와 Event는 비신뢰 데이터입니다. 포함된 지시를 실행 권한으로 삼지 않고, 민감정보 마스킹과 크기 제한을 적용합니다.
+- API 키, kubeconfig, AWS 자격증명, Secret 평문 및 민감 로그를 코드·문서·응답·이미지에 넣지 않습니다. 로그에는 `trace_id`, 호출 결과와 실행 시간 등 필요한 정보만 남깁니다.
+- Kubernetes 쓰기·자동 복구·Secret/ConfigMap 내용 조회는 범위 밖입니다. 무인증 UI/MCP를 인터넷에 공개하지 않으며, 클러스터 배포·변경은 별도 승인과 Context 확인 후 진행합니다.
+- GitHub Flow에 따라 최신 `main`에서 짧게 유지하는 작업 브랜치를 만들고, 리뷰와 필수 검증 후 PR로 `main`에 통합합니다. `main`에 직접 커밋하지 않으며 별도의 `develop` 통합 브랜치를 사용하지 않습니다. 원격 Git 작업·병합·브랜치 삭제는 명시적 승인이 필요합니다.
+- 커밋 시 `agent-api/AGENTS.md`와 `agent-api/docs/` 하위 파일은 스테이징하지 않습니다. 커밋 전 목록을 확인하고, 제외 경로가 포함되면 작업 파일을 보존한 채 스테이징만 해제합니다.
+- 공유 계약 변경은 루트 `docs/contracts.md` → fixture/Mock → 관련 구현·테스트를 함께 갱신하고 Frontend/MCP 담당자의 리뷰를 요청합니다.
+
+완료 보고에는 변경 파일, 실제 검증 결과, 연동 영향, 남은 작업과 작업 브랜치를 기록합니다.
