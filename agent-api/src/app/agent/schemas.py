@@ -23,6 +23,17 @@ class AnalysisResult(BaseModel):
     """The Orchestrator must verify evidence against observed Tool results."""
 
     status: Literal["answered", "insufficient_evidence", "error"]
-    answer: str
+    answer: str = Field(min_length=1)
+    evidence: list[Evidence] = Field(default_factory=list)
+    tool_calls: list[ToolCall] = Field(default_factory=list)
+
+
+class AnalysisProgress(BaseModel):
+    """Per-request journal. Only append verified, safe evidence and actual calls.
+
+    The Agent/Evidence layer verifies provenance before adding evidence here.
+    Never store raw LLM claims or unmasked logs. Do not share between requests.
+    """
+
     evidence: list[Evidence] = Field(default_factory=list)
     tool_calls: list[ToolCall] = Field(default_factory=list)

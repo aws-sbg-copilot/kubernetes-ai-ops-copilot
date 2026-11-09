@@ -108,6 +108,33 @@ Frontend는 `/api/chat` **상대 URL**로 요청합니다. 브라우저에서 Ku
 - 성공 HTTP 200에서도 분석 상태가 `insufficient_evidence`일 수 있습니다.
 - **Frontend는 non-2xx를 별도로 처리**합니다. 422 응답에는 기본 5개 필드와 `error.code`, `error.message`를 포함합니다. `trace_id`는 응답의 `X-Trace-ID`와 일치합니다.
 
+### 공통 오류 응답 및 상태 구분
+
+아래 모든 오류는 `trace_id`, `status: "error"`, 비어 있지 않은 `answer`,
+`evidence`, `tool_calls`, `error: {code, message}`를 반환합니다.
+HTTP 200에는 `error`가 없으며 `answered` 또는 `insufficient_evidence`만 사용합니다.
+`trace_id`는 UUID v4 문자열이며 `X-Trace-ID`와 일치합니다.
+
+| HTTP | error.code | 의미 |
+| --- | --- | --- |
+| 403 | FORBIDDEN_NAMESPACE | 허용되지 않은 Namespace |
+| 404 | NOT_FOUND | 존재하지 않는 HTTP 경로 |
+| 405 | METHOD_NOT_ALLOWED | 지원하지 않는 HTTP 메서드; Allow 헤더 유지 |
+| 415 | UNSUPPORTED_MEDIA_TYPE | JSON이 아닌 Content-Type |
+| 422 | VALIDATION_ERROR | 필드 누락·타입·길이·추가 필드·잘못된 JSON |
+| 500 | INTERNAL_ERROR | 예상하지 못한 내부 오류 또는 원인이 구분되지 않은 Agent 실패 |
+| 502 | LLM_UNAVAILABLE | LLM 서비스 실패 |
+| 503 | MCP_UNAVAILABLE | MCP/Kubernetes 조회 서비스 연결 불가 |
+| 504 | REQUEST_TIMEOUT | 전체 요청 처리 제한 시간 초과 |
+
+요청 형식과 필드를 먼저 검증한 후 Namespace를 확인합니다. 추가 요청 필드는 거부합니다.
+개별 Tool 오류는 HTTP 실패와 다르며, MCP의 NOT_FOUND를 HTTP 경로 404로 변환하지 않습니다.
+개별 작업 TimeoutError만으로 전체 시간 초과 504를 판정하지 않습니다.
+
+5xx에서도 이미 검증·마스킹된 근거와 실제 실행한 Tool 이력을 보존합니다.
+확보하지 못한 결과는 []이며 미검증 LLM 주장이나 민감정보를 담지 않습니다.
+예외 원문·입력 원문·스택을 answer/error.message에 노출하지 않습니다.
+
 422 합성 예시:
 
 ```json

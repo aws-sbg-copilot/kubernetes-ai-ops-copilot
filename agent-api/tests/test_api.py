@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from app.agent.schemas import AnalysisResult, Evidence, ToolCall
 from app.api.dependencies import get_orchestrator
 from app.core.config import Settings
-from app.core.exceptions import AgentUnavailableError
+from app.core.exceptions import AgentUnavailableError, LLMUnavailableError, MCPUnavailableError
 from app.main import create_app
 
 
@@ -24,6 +24,7 @@ class FakeAgent:
         self.cancelled = False
 
     async def analyze(self, **kwargs):
+        kwargs.pop("progress")
         self.calls.append(kwargs)
         try:
             await asyncio.sleep(self.delay)
@@ -100,6 +101,7 @@ def test_chat_contract_and_trace(settings, status, value):
     {"question": 123, "namespace": "demo"},
     {"question": None, "namespace": "demo"},
     {"question": "?", "namespace": 123},
+    {"question": "?", "namespace": "demo", "unexpected": "synthetic-secret"},
 ])
 def test_invalid_input_never_invokes_agent(settings, body):
     agent = FakeAgent()
@@ -160,7 +162,9 @@ def test_default_unavailable_and_malformed_json(settings):
 @pytest.mark.parametrize(("error", "status"), [
     (RuntimeError("synthetic-secret"), 500),
     (AgentUnavailableError("synthetic-secret"), 503),
-    (TimeoutError("synthetic-secret"), 504),
+    (LLMUnavailableError("synthetic-secret"), 502),
+    (MCPUnavailableError("synthetic-secret"), 503),
+    (TimeoutError("synthetic-secret"), 500),
 ])
 def test_errors_do_not_expose_exception_details(settings, caplog, error, status):
     with TestClient(make_app(settings, FakeAgent(error=error))) as client:
@@ -191,10 +195,10 @@ def test_dependency_override_and_question_boundary(settings):
     assert first.json()["trace_id"] != second.json()["trace_id"]
     assert {"/api/chat", "/healthz"} <= set(schema["paths"])
     assert schema["paths"]["/api/chat"]["post"]["responses"]["422"]["content"]["application/json"]["schema"] == {
-        "$ref": "#/components/schemas/ValidationErrorResponse"
+        "$ref": "#/components/schemas/ErrorResponse"
     }
     assert schema["paths"]["/api/chat"]["post"]["responses"]["415"]["content"]["application/json"]["schema"] == {
-        "$ref": "#/components/schemas/UnsupportedMediaTypeResponse"
+        "$ref": "#/components/schemas/ErrorResponse"
     }
 
 
@@ -287,4 +291,5 @@ def test_agent_error_result_uses_non_success_http_status(settings):
     agent = FakeAgent(result=AnalysisResult(status="error", answer="분석 실패"))
     with TestClient(make_app(settings, agent)) as client:
         response = client.post("/api/chat", json={"question": "?", "namespace": "demo"})
-    assert response.status_code == 502
+    assert response.status_code == 500
+    assert response.json()["error"]["code"] == "INTERNAL_ERROR"

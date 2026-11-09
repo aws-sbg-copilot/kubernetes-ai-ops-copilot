@@ -2,9 +2,13 @@
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from uuid import uuid4
+import logging
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from app.api.exception_handlers import request_validation_error_handler
+from starlette.exceptions import HTTPException
+from app.api.exception_handlers import error_response, http_error_handler, request_validation_error_handler
+from app.agent.schemas import AnalysisProgress
+from app.core.exceptions import AgentUnavailableError, LLMUnavailableError, RequestTimeoutError
 from app.agent.orchestrator import AgentOrchestrator, UnavailableOrchestrator
 from app.api.routes.chat import router as chat_router
 from app.api.routes.health import router as health_router
@@ -35,11 +39,25 @@ def create_app(
     application.add_exception_handler(
         RequestValidationError, request_validation_error_handler
     )
+    application.add_exception_handler(HTTPException, http_error_handler)
 
     @application.middleware("http")
     async def assign_trace_id(request: Request, call_next):
-        request.state.trace_id = uuid4().hex
-        response = await call_next(request)
+        request.state.trace_id = str(uuid4())
+        request.state.progress = AnalysisProgress()
+        try:
+            response = await call_next(request)
+        except LLMUnavailableError:
+            response = error_response(request, 502)
+        except AgentUnavailableError:
+            response = error_response(request, 503)
+        except RequestTimeoutError:
+            response = error_response(request, 504)
+        except Exception:
+            logging.getLogger(__name__).error(
+                "Request failed trace_id=%s", request.state.trace_id
+            )
+            response = error_response(request, 500)
         response.headers["X-Trace-ID"] = request.state.trace_id
         return response
 
