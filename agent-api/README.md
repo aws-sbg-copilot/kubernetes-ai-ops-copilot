@@ -4,7 +4,7 @@
 
 ## 현재 상태
 
-현재는 **HTTP API 기반 구현 단계**입니다. Python 3.12 패키지·설정 로더, FastAPI 시작 시 설정 검증, `/healthz`와 `/api/chat`, 설정·API 계약 테스트를 구현했습니다. 실제 Agent Loop, 외부 Client 및 Dockerfile은 미구현입니다.
+현재는 **HTTP API 기반 구현 단계**입니다. Python 3.12 패키지·설정 로더, FastAPI 시작 시 설정 검증, `/healthz`, `/api/config`와 `/api/chat`, 설정·API 계약 테스트를 구현했습니다. 실제 Agent Loop, 외부 Client 및 Dockerfile은 미구현입니다.
 
 `/api/chat`의 입력 검증과 Orchestrator 위임 경계는 동작합니다. 기본 Orchestrator는 미연결 상태이므로 유효한 요청에 **503**을 반환하며 진단 결과를 만들지 않습니다. 정상·근거 부족 응답은 테스트에서 합성 Mock으로 검증합니다. 실제 LLM/MCP Client 의존성은 해당 구현 단계에서 SDK 호환성을 확인해 추가합니다.
 
@@ -27,7 +27,7 @@ uv build
 `agent-api/`에서 실행합니다. 아래 모델명은 API 기반 확인용 합성 값이며 실제 LLM 호출에 사용하지 않습니다. MCP의 로컬 8000 포트와 충돌하지 않도록 Agent는 8001을 사용합니다.
 
 ```bash
-LLM_MODEL=synthetic-model uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8001
+LLM_MODEL=synthetic-model TARGET_NAMESPACE=demo uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8001
 ```
 
 다른 터미널에서 `curl http://127.0.0.1:8001/healthz`로 `{"status":"ok"}`를 확인할 수 있습니다. Frontend의 `/api` 프록시 대상은 `http://127.0.0.1:8001`로 설정합니다. 이 변경에는 Frontend 프록시 설정 수정이 포함되지 않습니다.
@@ -159,6 +159,10 @@ Orchestrator의 `analyze`는 요청별 `progress: AnalysisProgress`를 받습니
 
 MVP는 요청 완료 후 JSON을 반환하며, 실시간 스트리밍·WebSocket·영속 채팅 DB는 포함하지 않습니다.
 
+### GET /api/config
+
+시작 시 검증한 설정의 Namespace만 `{"target_namespace":"demo"}` 형태로 반환합니다. LLM/MCP/Kubernetes를 호출하지 않으며 다른 설정은 노출하지 않습니다. Frontend는 이 값을 표시하고 `/api/chat`의 namespace로 전송합니다. 설정 변경은 재시작 후 반영됩니다.
+
 ## MCP와 근거 검증
 
 프로젝트의 공식 MCP Python SDK v2 및 Streamable HTTP 사용 방침을 따릅니다. 구체적인 SDK 버전과 API는 구현 시 공식 예제로 확인하고 고정합니다. 연결·핸드셰이크·JSON-RPC·HTTP 헤더를 직접 조합하지 않습니다.
@@ -181,7 +185,7 @@ MVP는 요청 완료 후 JSON을 반환하며, 실시간 스트리밍·WebSocket
 | --- | --- |
 | `OPENAI_API_KEY` | 실제 LLM 연동 시 런타임에 주입. 저장소에 비밀값 기록 금지 |
 | `LLM_MODEL` | 필수 설정, 코드에 모델명 하드코딩 금지. 루트 예시의 모델명은 고정 기본값이 아님 |
-| `TARGET_NAMESPACE` | 초기 대상 `demo` |
+| `TARGET_NAMESPACE` | 필수 설정. `demo`는 배포 예시이며 누락·빈 값·잘못된 이름은 시작 실패 |
 | `MCP_SERVER_URL` | 루트 로컬 예시 `http://localhost:8000/mcp`; 클러스터 목표 `http://kubernetes-mcp:8000/mcp` |
 | `AGENT_MAX_LLM_CALLS` | 6 |
 | `AGENT_MAX_MCP_CALLS` | 8 |

@@ -11,6 +11,7 @@ from app.agent.schemas import AnalysisProgress
 from app.core.exceptions import AgentUnavailableError, LLMUnavailableError, RequestTimeoutError
 from app.agent.orchestrator import AgentOrchestrator, UnavailableOrchestrator
 from app.api.routes.chat import router as chat_router
+from app.api.routes.config import router as config_router
 from app.api.routes.health import router as health_router
 from app.core.config import Settings, load_settings
 
@@ -62,6 +63,7 @@ def create_app(
         return response
 
     application.include_router(health_router)
+    application.include_router(config_router)
     application.include_router(chat_router)
     return application
 

@@ -30,7 +30,7 @@ class Settings(BaseSettings):
             max_length=63,
             pattern=r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
         ),
-    ] = "demo"
+    ]
     mcp_server_url: HttpUrl = Field(default="http://localhost:8000/mcp", repr=False)
     agent_max_llm_calls: int = Field(default=6, gt=0)
     agent_max_mcp_calls: int = Field(default=8, gt=0)

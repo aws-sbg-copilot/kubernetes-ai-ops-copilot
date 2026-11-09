@@ -18,6 +18,21 @@
 
 ## 2. Frontend ↔ Agent API
 
+### Namespace 조회 — `GET /api/config`
+
+요청 본문 없이 호출하며 HTTP 200 응답은 다음 단일 필드입니다.
+
+```json
+{"target_namespace":"demo"}
+```
+
+- Agent 시작 시 검증한 실제 `TARGET_NAMESPACE`를 반환합니다. `demo`는 배포 예시이며 기본값이 아닙니다. 누락·빈 값·유효하지 않은 Namespace는 서버 시작을 실패시킵니다.
+- LLM, MCP, Kubernetes를 호출하지 않으며 Namespace 존재 여부나 RBAC 권한을 확인하지 않습니다. 다른 설정·자격증명은 반환하지 않습니다.
+- Frontend는 상대 경로 `/api/config`로 조회하고 결과를 표시한 뒤 `/api/chat`의 namespace로 전송합니다. 조회 중·실패 시 전송을 비활성화하며 임의 기본값으로 대체하지 않습니다.
+- 설정은 시작 시 한 번 로드합니다. 변경은 재시작 후 반영하며 오래된 Namespace로 보낸 chat 요청은 403으로 거부합니다.
+- 실패 응답에는 기존 공통 HTTP 오류 형식을 적용합니다. 성공 응답은 ChatResponse로 감싸지 않습니다.
+- Agent/MCP의 `TARGET_NAMESPACE`와 대상 RBAC는 배포에서 일치시켜야 합니다. Frontend·Helm 연동 검증은 별도입니다.
+
 ### 2.1 `POST /api/chat`
 
 ```json
@@ -30,7 +45,7 @@
 | 필드 | 타입 | 제약 |
 | --- | --- | --- |
 | `question` | string | 앞뒤 공백 제거 후 Python 문자열 기준 길이 1~1000, 공백만 금지. 제거한 값을 Agent에 전달 |
-| `namespace` | string | MVP에서 `TARGET_NAMESPACE`와 일치해야 함 (초기값 `demo`) |
+| `namespace` | string | MVP에서 `TARGET_NAMESPACE`와 일치해야 함 (`demo`는 배포 예시) |
 
 Frontend는 `/api/chat` **상대 URL**로 요청합니다. 브라우저에서 Kubernetes 내부 Service DNS를 직접 호출하지 않습니다. `Content-Type: application/json` 사용.
 
@@ -172,7 +187,7 @@ HTTP 200에는 `error`가 없으며 `answered` 또는 `insufficient_evidence`만
 | `get_deployment` | `namespace`, `deployment_name` | 없음 | Deployment replicas, containers, selector, conditions |
 | `get_replicasets` | `namespace` | `deployment_name?` | `items[]` ReplicaSet 요약·소유 관계 |
 
-- `namespace == TARGET_NAMESPACE`만 허용(초기값 `demo`). MCP Server는 불일치 입력을 Kubernetes 조회 전에 `FORBIDDEN`으로 거부합니다. MCP Server 자체 검사 + Kubernetes RBAC 이중 방어.
+- `namespace == TARGET_NAMESPACE`만 허용(`demo`는 배포 예시). MCP Server는 불일치 입력을 Kubernetes 조회 전에 `FORBIDDEN`으로 거부합니다. MCP Server 자체 검사 + Kubernetes RBAC 이중 방어.
 - 모든 Tool은 인자 타입·Kubernetes 리소스 이름을 입력 스키마와 서버 코드에서 검증합니다. Kubernetes Python Client를 사용하며 `kubectl` shell 문자열을 조합해 실행하지 않습니다.
 - `label_selector`는 Kubernetes Label Selector 문법을 사용하되 과도한 입력은 제한합니다.
 - `get_pod_logs`: `tail_lines` 기본 **100**, 최대 **200**, 반환 텍스트 최대 **16 KiB**, `previous` 기본 `false`.

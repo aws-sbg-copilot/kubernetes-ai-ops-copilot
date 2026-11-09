@@ -18,6 +18,7 @@ def isolated_environment(monkeypatch):
 
 def test_defaults_allow_mock_without_credentials(monkeypatch):
     monkeypatch.setenv("LLM_MODEL", " synthetic-model ")
+    monkeypatch.setenv("TARGET_NAMESPACE", "demo")
     settings = load_settings()
     assert settings.llm_model == "synthetic-model"
     assert settings.openai_api_key is None
@@ -28,9 +29,17 @@ def test_defaults_allow_mock_without_credentials(monkeypatch):
     assert settings.mcp_tool_timeout_seconds == 10
 
 
-def test_model_is_required():
+def test_model_is_required(monkeypatch):
+    monkeypatch.setenv("TARGET_NAMESPACE", "demo")
     with pytest.raises(ValidationError):
         load_settings()
+
+
+def test_namespace_is_required(monkeypatch):
+    monkeypatch.setenv("LLM_MODEL", "synthetic-model")
+    with pytest.raises(ValidationError) as error:
+        load_settings()
+    assert error.value.errors()[0]["loc"] == ("target_namespace",)
 
 
 @pytest.mark.parametrize(
@@ -55,6 +64,7 @@ def test_model_is_required():
 )
 def test_invalid_environment_is_rejected(monkeypatch, name, value):
     monkeypatch.setenv("LLM_MODEL", "synthetic-model")
+    monkeypatch.setenv("TARGET_NAMESPACE", "demo")
     monkeypatch.setenv(name, value)
     with pytest.raises(ValidationError) as error:
         load_settings()
@@ -92,6 +102,7 @@ def test_dotenv_is_not_implicitly_loaded(monkeypatch, tmp_path):
 
 def test_secret_is_excluded_from_serialization(monkeypatch):
     monkeypatch.setenv("LLM_MODEL", "synthetic-model")
+    monkeypatch.setenv("TARGET_NAMESPACE", "demo")
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic-test-secret")
     settings = load_settings()
     assert settings.openai_api_key.get_secret_value() == "synthetic-test-secret"
