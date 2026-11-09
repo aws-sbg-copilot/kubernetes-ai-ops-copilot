@@ -29,7 +29,7 @@
 
 | 필드 | 타입 | 제약 |
 | --- | --- | --- |
-| `question` | string | 길이 1~1000, 공백만 금지 |
+| `question` | string | 앞뒤 공백 제거 후 Python 문자열 기준 길이 1~1000, 공백만 금지. 제거한 값을 Agent에 전달 |
 | `namespace` | string | MVP에서 `TARGET_NAMESPACE`와 일치해야 함 (초기값 `demo`) |
 
 Frontend는 `/api/chat` **상대 URL**로 요청합니다. 브라우저에서 Kubernetes 내부 Service DNS를 직접 호출하지 않습니다. `Content-Type: application/json` 사용.
@@ -100,11 +100,29 @@ Frontend는 `/api/chat` **상대 URL**로 요청합니다. 브라우저에서 Ku
 
 ### 2.4 HTTP 오류
 
-- 입력 타입/길이 위반: FastAPI/Pydantic의 HTTP **422** (Frontend는 `detail`을 사용자에게 그대로 덤프하지 않고 일반 메시지로 표시).
+- `POST /api/chat`은 본문 파싱 전에 Content-Type을 검사합니다. `application/json`만 허용하며 대소문자는 구분하지 않고 `; charset=utf-8` 같은 매개변수는 허용합니다. 헤더 누락·빈 값·중복 또는 다른 미디어 타입(`application/*+json` 포함)은 **415 / UNSUPPORTED_MEDIA_TYPE**입니다.
+- 415 본문은 `trace_id`, `status: "error"`, `answer: "JSON 형식의 요청만 지원합니다."`, `evidence: []`, `tool_calls: []`, `error: {"code": "UNSUPPORTED_MEDIA_TYPE", "message": "Content-Type은 application/json이어야 합니다."}`입니다. `trace_id`는 `X-Trace-ID`와 일치하며 Agent를 호출하지 않습니다.
+- 입력 필드 누락·타입/길이 위반·잘못된 JSON: HTTP **422**, 아래 공통 오류 응답. FastAPI 기본 `detail` 및 입력 원문은 반환하지 않음.
 - 허용되지 않은 Namespace: HTTP **403** (Tool 실행 전 Agent API도 검증).
 - LLM/MCP 서비스 장애 등 처리 실패: 적절한 **5xx**. 내부 예외 스택·비밀값을 응답에 포함하지 않음.
 - 성공 HTTP 200에서도 분석 상태가 `insufficient_evidence`일 수 있습니다.
-- 에러 본문을 일관된 ChatResponse로 반환하는 방식은 권장하지만, 실제 422의 FastAPI 표준 오류 본문과 혼동하지 않습니다. **Frontend는 non-2xx를 별도로 처리**합니다.
+- **Frontend는 non-2xx를 별도로 처리**합니다. 422 응답에는 기본 5개 필드와 `error.code`, `error.message`를 포함합니다. `trace_id`는 응답의 `X-Trace-ID`와 일치합니다.
+
+422 합성 예시:
+
+```json
+{
+  "trace_id": "example-validation-error",
+  "status": "error",
+  "answer": "요청 데이터 형식이 올바르지 않습니다.",
+  "evidence": [],
+  "tool_calls": [],
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "요청 데이터 형식이 올바르지 않습니다."
+  }
+}
+```
 
 ### 2.5 `GET /healthz`
 

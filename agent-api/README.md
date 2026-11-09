@@ -124,6 +124,8 @@ src/app/
 
 ### `POST /api/chat`
 
+본문 파싱 전에 Content-Type을 검사합니다. `application/json`(대소문자 무관, `charset=utf-8` 등 매개변수 허용)만 지원하며, 누락·빈 값·중복 헤더나 다른 미디어 타입은 415와 `error.code: "UNSUPPORTED_MEDIA_TYPE"`을 반환합니다. 이 경우 Agent를 호출하지 않습니다. JSON 타입을 사용했지만 본문이 잘못된 경우는 422입니다.
+
 요청 형식의 합성 예시입니다.
 
 ```json
@@ -145,7 +147,7 @@ src/app/
 | `evidence` | `{tool, resource, field, value}` 배열. 검증된 관측 사실만 포함 |
 | `tool_calls` | 실제 실행한 Tool 이력. `{tool, status}` 배열, 상태는 `success` 또는 `error` |
 
-근거가 부족해도 HTTP 200과 `insufficient_evidence`를 반환할 수 있습니다. 입력 타입·길이 위반은 422, 허용되지 않은 Namespace는 403, LLM/MCP 서비스 장애 등 처리 실패는 적절한 5xx로 처리합니다. FastAPI의 기본 422 응답과 ChatResponse 형식을 혼동하지 않습니다. 오류에 내부 스택이나 비밀값을 포함하지 않습니다.
+근거가 부족해도 HTTP 200과 `insufficient_evidence`를 반환할 수 있습니다. 입력 타입·길이 위반·필드 누락·잘못된 JSON은 422, 허용되지 않은 Namespace는 403, LLM/MCP 서비스 장애 등 처리 실패는 적절한 5xx로 처리합니다. 422는 기본 응답 필드에 `error: {code: "VALIDATION_ERROR", message: "요청 데이터 형식이 올바르지 않습니다."}`를 추가하며 FastAPI 기본 `detail`이나 입력 원문을 반환하지 않습니다. 오류에 내부 스택이나 비밀값을 포함하지 않습니다.
 
 ### `GET /healthz`
 

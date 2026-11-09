@@ -6,11 +6,14 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from app.agent.orchestrator import AgentOrchestrator
 from app.api.dependencies import get_orchestrator, get_settings, get_trace_id
-from app.api.schemas.chat import ChatRequest, ChatResponse
+from app.api.routing import JsonContentTypeRoute
+from app.api.schemas.chat import (
+    ChatRequest, ChatResponse, UnsupportedMediaTypeResponse, ValidationErrorResponse,
+)
 from app.core.config import Settings
 from app.core.exceptions import AgentUnavailableError
 
-router = APIRouter()
+router = APIRouter(route_class=JsonContentTypeRoute)
 logger = logging.getLogger(__name__)
 
 
@@ -21,7 +24,11 @@ def error_response(code: int, trace_id: str, message: str) -> JSONResponse:
 
 @router.post(
     "/api/chat", response_model=ChatResponse,
-    responses={code: {"model": ChatResponse} for code in (403, 500, 502, 503, 504)},
+    responses={
+        **{code: {"model": ChatResponse} for code in (403, 500, 502, 503, 504)},
+        415: {"model": UnsupportedMediaTypeResponse, "description": "JSON Content-Type required"},
+        422: {"model": ValidationErrorResponse, "description": "Invalid request data"},
+    },
 )
 async def chat(
     body: ChatRequest,

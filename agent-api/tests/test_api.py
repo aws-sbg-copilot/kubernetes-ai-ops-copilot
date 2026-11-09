@@ -95,6 +95,8 @@ def test_chat_contract_and_trace(settings, status, value):
     {"question": "", "namespace": "demo"},
     {"question": " \t\n", "namespace": "demo"},
     {"question": "x" * 1001, "namespace": "demo"},
+    {"question": " \t" + "가" * 1001 + "\n ", "namespace": "demo"},
+    {"question": " " * 1001, "namespace": "demo"},
     {"question": 123, "namespace": "demo"},
     {"question": None, "namespace": "demo"},
     {"question": "?", "namespace": 123},
@@ -104,8 +106,17 @@ def test_invalid_input_never_invokes_agent(settings, body):
     with TestClient(make_app(settings, agent)) as client:
         response = client.post("/api/chat", json=body)
     assert response.status_code == 422
-    assert "detail" in response.json()
-    assert response.headers["X-Trace-ID"]
+    assert response.json() == {
+        "trace_id": response.headers["X-Trace-ID"],
+        "status": "error",
+        "answer": "요청 데이터 형식이 올바르지 않습니다.",
+        "evidence": [],
+        "tool_calls": [],
+        "error": {
+            "code": "VALIDATION_ERROR",
+            "message": "요청 데이터 형식이 올바르지 않습니다.",
+        },
+    }
     assert agent.calls == []
 
 
@@ -119,6 +130,21 @@ def test_namespace_rejected_before_agent(settings, namespace):
     assert agent.calls == []
 
 
+@pytest.mark.parametrize(("question", "expected"), [
+    (" \t왜?\n ", "왜?"),
+    ("\u3000가\u00a0", "가"),
+    (" \t" + "가" * 1000 + "\n ", "가" * 1000),
+    ("  Pod  상태\n알려줘  ", "Pod  상태\n알려줘"),
+])
+def test_question_is_trimmed_before_length_validation(settings, question, expected):
+    agent = FakeAgent()
+    with TestClient(make_app(settings, agent)) as client:
+        response = client.post("/api/chat", json={"question": question, "namespace": "demo"})
+    assert response.status_code == 200
+    assert len(agent.calls) == 1
+    assert agent.calls[0]["question"] == expected
+
+
 def test_default_unavailable_and_malformed_json(settings):
     with TestClient(create_app(settings_loader=lambda: settings)) as client:
         response = client.post("/api/chat", json={"question": "?", "namespace": "demo"})
@@ -127,6 +153,8 @@ def test_default_unavailable_and_malformed_json(settings):
         assert response.json()["tool_calls"] == []
         invalid = client.post("/api/chat", content="{", headers={"Content-Type": "application/json"})
         assert invalid.status_code == 422
+        assert invalid.json()["error"]["code"] == "VALIDATION_ERROR"
+        assert "detail" not in invalid.json()
 
 
 @pytest.mark.parametrize(("error", "status"), [
@@ -162,6 +190,97 @@ def test_dependency_override_and_question_boundary(settings):
     assert first.status_code == second.status_code == 200
     assert first.json()["trace_id"] != second.json()["trace_id"]
     assert {"/api/chat", "/healthz"} <= set(schema["paths"])
+    assert schema["paths"]["/api/chat"]["post"]["responses"]["422"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/ValidationErrorResponse"
+    }
+    assert schema["paths"]["/api/chat"]["post"]["responses"]["415"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/UnsupportedMediaTypeResponse"
+    }
+
+
+@pytest.mark.parametrize("content_type", [
+    None, "", "text/plain", "application/x-www-form-urlencoded",
+    "multipart/form-data; boundary=synthetic", "application/xml",
+    "application/problem+json", "application/json-invalid",
+])
+@pytest.mark.parametrize("content", [
+    '{"question":"synthetic-secret","namespace":"demo"}',
+    '{"question":"synthetic-secret",',
+])
+def test_unsupported_media_type_precedes_body_validation(settings, caplog, content_type, content):
+    agent = FakeAgent()
+    headers = {} if content_type is None else {"Content-Type": content_type}
+    with TestClient(make_app(settings, agent)) as client:
+        response = client.post("/api/chat", content=content, headers=headers)
+    assert response.status_code == 415
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.json() == {
+        "trace_id": response.headers["X-Trace-ID"],
+        "status": "error",
+        "answer": "JSON 형식의 요청만 지원합니다.",
+        "evidence": [],
+        "tool_calls": [],
+        "error": {
+            "code": "UNSUPPORTED_MEDIA_TYPE",
+            "message": "Content-Type은 application/json이어야 합니다.",
+        },
+    }
+    assert agent.calls == []
+    assert "synthetic-secret" not in response.text + caplog.text
+
+
+@pytest.mark.parametrize("content_type", [
+    "application/json", "application/json; charset=utf-8", "Application/JSON",
+])
+def test_json_media_type_reaches_agent(settings, content_type):
+    agent = FakeAgent()
+    with TestClient(make_app(settings, agent)) as client:
+        response = client.post(
+            "/api/chat", content='{"question":"test","namespace":"demo"}',
+            headers={"Content-Type": content_type},
+        )
+    assert response.status_code == 200
+    assert len(agent.calls) == 1
+
+
+def test_duplicate_content_type_rejected_and_other_routes_unaffected(settings):
+    agent = FakeAgent()
+    with TestClient(make_app(settings, agent)) as client:
+        response = client.post(
+            "/api/chat", content="{}",
+            headers=[("Content-Type", "application/json"), ("Content-Type", "text/plain")],
+        )
+        assert response.status_code == 415
+        assert client.get("/healthz").status_code == 200
+        assert client.get("/openapi.json").status_code == 200
+        assert client.get("/api/chat").status_code == 405
+        assert client.post("/unknown", content="{}").status_code == 404
+    assert agent.calls == []
+
+
+@pytest.mark.parametrize("content", [
+    '{"question": "synthetic-secret",',
+    '{"question": {"credential": "synthetic-secret"}, "namespace": "demo"}',
+    '[]',
+    '',
+])
+def test_validation_error_is_safe_and_does_not_execute_agent(settings, caplog, content):
+    agent = FakeAgent()
+    with TestClient(make_app(settings, agent)) as client:
+        response = client.post(
+            "/api/chat", content=content, headers={"Content-Type": "application/json"}
+        )
+    body = response.json()
+    assert response.status_code == 422
+    assert response.headers["content-type"].startswith("application/json")
+    assert body["trace_id"] == response.headers["X-Trace-ID"]
+    assert body["status"] == "error"
+    assert body["error"]["code"] == "VALIDATION_ERROR"
+    assert body["answer"] and body["error"]["message"]
+    assert body["evidence"] == body["tool_calls"] == []
+    assert "detail" not in body
+    assert "synthetic-secret" not in response.text + caplog.text
+    assert agent.calls == []
 
 
 def test_agent_error_result_uses_non_success_http_status(settings):
