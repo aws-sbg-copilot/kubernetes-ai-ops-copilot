@@ -17,6 +17,18 @@
 
   --font-mono: "IBM Plex Mono", "IBM Plex Sans KR", monospace;
   --font-kr: "IBM Plex Sans KR", sans-serif;
+
+  /* 입력창 블록 커서 깜빡임 (cmd 커서처럼 켜짐/꺼짐만) */
+  --animate-k-blink: k-blink 1s step-end infinite;
+
+  @keyframes k-blink {
+    0% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0;
+    }
+  }
 }
 
 html,

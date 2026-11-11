@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import ChatInput from './ChatInput'
@@ -66,6 +66,32 @@ describe('ChatInput', () => {
     const { user, input, onSubmit } = setup()
     await user.type(input, '   {Enter}')
     expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('focus가 있을 때만 블록 커서가 보인다', async () => {
+    const { user, input } = setup()
+    await user.click(input)
+    expect(screen.getByTestId('block-caret')).toBeInTheDocument()
+    await user.tab()
+    expect(screen.queryByTestId('block-caret')).not.toBeInTheDocument()
+  })
+
+  it('한글 조합 중에는 블록 커서가 조합 글자를 덮는다', async () => {
+    const { user, input } = setup()
+    await user.click(input)
+    fireEvent.compositionStart(input, { data: '' })
+    fireEvent.compositionUpdate(input, { data: '하' })
+    fireEvent.change(input, { target: { value: '하' } })
+    expect(screen.getByTestId('block-caret')).toHaveTextContent('하')
+
+    fireEvent.compositionEnd(input, { data: '하' })
+    expect(screen.getByTestId('block-caret')).toHaveTextContent('')
+  })
+
+  it('글자 사이로 커서를 옮기면 블록이 뒤 글자를 덮는다', async () => {
+    const { user, input } = setup()
+    await user.type(input, 'pod{ArrowLeft}{ArrowLeft}')
+    expect(screen.getByTestId('block-caret')).toHaveTextContent('o')
   })
 
   it('run 버튼으로 전송한 뒤에도 입력창에 focus가 남는다', async () => {
