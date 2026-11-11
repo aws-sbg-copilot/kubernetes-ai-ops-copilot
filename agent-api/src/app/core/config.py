@@ -10,6 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """Environment configuration shared by the API and Agent components."""
 
+    #setting 클래스의 configuration
     model_config = SettingsConfigDict(
         env_file=None,
         case_sensitive=False,
@@ -19,6 +20,7 @@ class Settings(BaseSettings):
         allow_inf_nan=False,
     )
 
+    #setting 클래스에서 사용할 field
     llm_model: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     # Mock development does not require credentials. The real LLM client must
     # require a key when it is constructed.
@@ -37,6 +39,7 @@ class Settings(BaseSettings):
     agent_request_timeout_seconds: float = Field(default=60, gt=0)
     mcp_tool_timeout_seconds: float = Field(default=10, gt=0)
 
+    #field에 대한 추가 검증
     @field_validator("openai_api_key", mode="before")
     @classmethod
     def normalize_empty_key(cls, value: object) -> object:

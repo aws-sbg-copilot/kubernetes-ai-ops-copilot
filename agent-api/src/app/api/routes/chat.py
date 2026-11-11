@@ -26,13 +26,18 @@ async def chat(
     orchestrator: Annotated[AgentOrchestrator, Depends(get_orchestrator)],
     trace_id: Annotated[str, Depends(get_trace_id)],
 ) -> ChatResponse:
+
+    # namespace 검증
     if body.namespace != settings.target_namespace:
         raise ForbiddenNamespaceError(
             requested_namespace=body.namespace, allowed_namespace=settings.target_namespace,
         )
+
+    # timeout 검증
     deadline = asyncio.timeout(settings.agent_request_timeout_seconds)
     try:
         async with deadline:
+            #Agent의 실행과 결과 처리
             result = await orchestrator.analyze(
                 question=body.question, namespace=body.namespace, trace_id=trace_id,
                 progress=request.state.progress,

@@ -17,6 +17,8 @@ def create_app(
     settings_loader: Callable[[], Settings] = load_settings,
     orchestrator_factory: Callable[[Settings], AgentOrchestrator] | None = None,
 ) -> FastAPI:
+
+    #Fast API life span 정의
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         settings = settings_loader()
@@ -32,10 +34,12 @@ def create_app(
             del application.state.orchestrator
             del application.state.settings
 
+    #Fast API 인스턴스 생성
     application = FastAPI(title="Kubernetes AI Ops Agent API", lifespan=lifespan)
 
     register_exception_handlers(application)
 
+    #인스턴스에 middleware 규칙 추가
     @application.middleware("http")
     async def assign_trace_id(request: Request, call_next):
         request.state.trace_id = str(uuid4())
@@ -47,6 +51,7 @@ def create_app(
         response.headers["X-Trace-ID"] = request.state.trace_id
         return response
 
+    #인스턴스에 router 지정
     application.include_router(health_router)
     application.include_router(config_router)
     application.include_router(chat_router)
@@ -54,4 +59,3 @@ def create_app(
 
 
 app = create_app()
-# app = FastAPI()

@@ -1,5 +1,5 @@
 """Shared HTTP error mapping and OpenAPI response definitions."""
-from app.api.schemas.chat import ErrorResponse
+from app.core.exception.schemas import ErrorResponse
 from app.core.exception.exceptions import (
     ForbiddenNamespaceError, InternalError, LLMUnavailableError,
     MCPUnavailableError, MethodNotAllowedError, RequestTimeoutError,

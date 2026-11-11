@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from app.agent.schemas import AnalysisProgress
-from app.api.schemas.chat import ErrorDetail, ErrorResponse
+from app.core.exception.schemas import ErrorDetail, ErrorResponse
 from app.core.exception.exceptions import CopilotError, MethodNotAllowedError
 from app.core.exception.responses import ERROR_TYPES
 
@@ -41,20 +41,24 @@ def _response(request: Request, status: int, exc: Exception, *, headers=None) ->
 
 
 async def copilot_error_handler(request: Request, exc: CopilotError) -> JSONResponse:
+
+    # 일치하는 status 탐색
     status = next(
         (status for status, error_type in ERROR_TYPES.items() if isinstance(exc, error_type)),
         500,
     )
     headers = None
+
+    # 메서드 오류 판별
     if isinstance(exc, MethodNotAllowedError):
         headers = {"Allow": ", ".join(exc.allowed_methods)}
     return _response(request, status, exc, headers=headers)
 
-
+# 입력 검증 오류 처리
 async def validation_error_handler(request: Request, exc: FastAPIValidationError) -> JSONResponse:
     return _response(request, 422, exc)
 
-
+# http exception이 발생한 경우
 async def http_error_handler(request: Request, exc: HTTPException) -> JSONResponse:
     # Only documented statuses are mapped; unknown HTTP failures are internal errors.
     status = exc.status_code if exc.status_code in ERROR_TYPES else 500
@@ -64,7 +68,7 @@ async def http_error_handler(request: Request, exc: HTTPException) -> JSONRespon
     }
     return _response(request, status, exc, headers=headers)
 
-
+# 예상하지 못한 오류 발생
 async def unexpected_error_handler(request: Request, exc: Exception) -> JSONResponse:
     return _response(request, 500, exc)
 
