@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111815">
+  <title>CELLVERSE — Grow or Crash</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23c8f76b'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div id="app">
+  <canvas id="arena" aria-label="CELLVERSE 실시간 세포 게임 맵"></canvas>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="CELLVERSE 홈"><span class="brand-icon">◉</span> CELLVERSE<span class="brand-sub">GROW OR CRASH</span></a>
+    <div id="connection" class="connection" role="status"><i></i><span>입장 대기</span></div>
+  </header>
+
+  <aside id="ranking" class="ranking" aria-label="실시간 랭킹" hidden>
+    <div class="eyebrow">LIVE LEADERBOARD</div>
+    <h2>실시간 순위</h2>
+    <ol id="leaders"></ol>
+    <div class="ranking-foot"><span class="live-dot"></span><span id="player-count">0명 연결됨</span></div>
+  </aside>
+  <aside id="minimap-panel" class="minimap-panel" aria-label="전체 맵과 내 위치" hidden>
+    <div class="eyebrow">MAP <span>● 내 세포</span></div>
+    <canvas id="minimap" width="360" height="240" aria-label="전체 맵: 내 세포, 다른 세포, 가시, 슈퍼 영양분"></canvas>
+  </aside>
+
+  <main id="lobby" class="lobby">
+    <div class="intro">
+      <div class="eyebrow">PROJECT KUBOT DEMO APP</div>
+      <h1>세포키우기</h1>
+      <p>영양분을 먹고 성장하는 실시간 멀티플레이 게임</p>
+      <form id="join-form">
+        <label for="nickname">닉네임</label>
+        <div class="join-row"><input id="nickname" name="nickname" placeholder="닉네임을 입력해 주세요" autocomplete="off" maxlength="16" required><button id="play" type="submit">PLAY <span>↗</span></button></div>
+        <p id="form-error" class="form-error" role="alert"></p>
+      </form>
+      <button id="open-help" class="help-button" type="button" aria-haspopup="dialog">ⓘ 게임 이용 방법</button>
+    </div>
+    <div class="specimen" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="hero-cell"><span>you</span><i></i><i></i><i></i></div><span class="specimen-label">SPECIMEN 001 / LIMITLESS POTENTIAL</span><div class="satellite satellite-one"></div><div class="satellite satellite-two"></div></div>
+    <footer class="lobby-footer"><span>AWS CLOUD CLUB SBG</span><span>Project Kubot Demo App</span><span>01 — CELLVERSE</span></footer>
+  </main>
+
+  <div id="hud" class="hud" hidden><div><span class="eyebrow">YOUR MASS</span><button id="mass-trigger" class="mass-trigger" type="button" aria-label="내 점수" disabled><strong id="mass">100</strong></button></div><div class="hud-note"><span id="shield-note" hidden></span><small>PC: 마우스 / 방향키 · 모바일: 드래그</small></div></div>
+  <div id="joystick" class="joystick" aria-hidden="true" hidden><div id="stick"></div></div>
+  <div id="notice" class="notice" role="status" hidden></div>
+
+  <section id="result" class="result" aria-labelledby="result-title" hidden>
+    <div class="result-card"><div class="eyebrow" id="result-label">THE CIRCLE OF LIFE</div><h2 id="result-title">다시, 작은 시작.</h2><p id="result-text"></p><button id="respawn" type="button">다시 플레이 ↗</button><button id="back" class="text-button" type="button">입장 화면으로</button></div>
+  </section>
+  <dialog id="help-dialog" aria-labelledby="help-title">
+    <div class="help-header"><div><div class="eyebrow">CELLVERSE GUIDE</div><h2 id="help-title">게임 이용 방법</h2></div><button id="close-help" type="button" aria-label="이용 방법 닫기">닫기 ✕</button></div>
+    <div class="help-content">
+      <section><h3>01 · 움직이기</h3><p><strong>PC:</strong> 마우스 커서 방향으로 이동해요. WASD 또는 방향키도 사용할 수 있어요.<br><strong>모바일:</strong> 화면을 누른 채 드래그하세요. 손을 떼면 멈춰요.</p></section>
+      <section><h3>02 · 영양분 먹고 성장하기</h3><p>맵의 작은 알갱이를 먹으면 몸과 점수가 커져요. 충분히 작은 상대 세포는 흡수할 수 있고, 큰 상대는 피해야 해요.</p><div class="food-legend"><span><i class="pellet normal"></i>일반 +5</span><span><i class="pellet super"></i>슈퍼 +50</span><span><i class="pellet ultra"></i>초슈퍼 +200</span></div><p class="help-muted">슈퍼는 황금색, 초슈퍼는 분홍빛이에요. 초슈퍼는 맵에 최대 2개만 있고 먹히면 60초 뒤 다시 나타나요.</p></section>
+      <section><h3>03 · 회전하는 톱니바퀴</h3><p>작은 톱니부터 큰 톱니까지 있어요. <strong>내 조각이 톱니보다 작거나 같으면 아래로 숨을 수 있어요.</strong> 더 큰 조각이 닿으면 그 조각만 둘로 나뉘어요. 나뉜 조각도 톱니보다 크면 다시 닿을 때 또 반으로 나뉠 수 있어요.</p></section>
+      <section><h3>04 · 분열과 합체</h3><p>최대 8조각으로 나뉘고, 내 조각들은 서로 붙어서 함께 움직여요. <strong>30초 후부터 자동 합체</strong>해요. 각 조각은 따로 먹힐 수 있으니 작은 조각을 지켜주세요.</p></section>
+      <section><h3>05 · 맵 확인과 다시 시작</h3><p>오른쪽 아래 미니맵에서 내 위치와 다른 세포·톱니·특별한 영양분을 확인하세요. 마지막 조각까지 먹히면 ‘다시 플레이’를 눌러 새로 시작할 수 있어요. 입장 후 3초 동안은 보호돼요.</p></section>
+    </div>
+  </dialog>
+  <dialog id="dev-dialog" aria-labelledby="dev-title">
+    <div class="help-header"><div><div class="eyebrow">SECRET LAB · DEV MODE</div><h2 id="dev-title">세포 실험실</h2></div><button id="close-dev" type="button">닫기 ✕</button></div>
+    <div class="dev-content"><p>현재 질량 <strong id="dev-mass">100</strong></p><div class="dev-actions"><button id="dev-boost" type="button">+1,000 성장</button><button id="dev-max" type="button">최대 크기</button></div><small>내 세포만 성장해요. 톱니·분열·흡수 규칙은 그대로 적용돼요.</small></div>
+  </dialog>
+  </div>
+</body>
+</html>
