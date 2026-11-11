@@ -1,0 +1,27 @@
+"""Shared HTTP error mapping and OpenAPI response definitions."""
+from app.api.schemas.chat import ErrorResponse
+from app.core.exception.exceptions import (
+    ForbiddenNamespaceError, InternalError, LLMUnavailableError,
+    MCPUnavailableError, MethodNotAllowedError, RequestTimeoutError,
+    RequestValidationError, RouteNotFoundError, UnsupportedMediaTypeError,
+)
+
+ERROR_TYPES = {
+    403: ForbiddenNamespaceError,
+    404: RouteNotFoundError,
+    405: MethodNotAllowedError,
+    415: UnsupportedMediaTypeError,
+    422: RequestValidationError,
+    500: InternalError,
+    502: LLMUnavailableError,
+    503: MCPUnavailableError,
+    504: RequestTimeoutError,
+}
+
+CHAT_ERROR_RESPONSES = {
+    status: {
+        "model": ErrorResponse,
+        "description": f"{error_type.code}: {error_type.message}",
+    }
+    for status, error_type in ERROR_TYPES.items()
+}

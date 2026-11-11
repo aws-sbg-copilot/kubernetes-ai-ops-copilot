@@ -9,24 +9,10 @@ from starlette.exceptions import HTTPException
 
 from app.agent.schemas import AnalysisProgress
 from app.api.schemas.chat import ErrorDetail, ErrorResponse
-from app.core.exception.exceptions import (
-    CopilotError, ForbiddenNamespaceError, InternalError, LLMUnavailableError,
-    MCPUnavailableError, MethodNotAllowedError, RequestTimeoutError,
-    RequestValidationError, RouteNotFoundError, UnsupportedMediaTypeError,
-)
+from app.core.exception.exceptions import CopilotError, MethodNotAllowedError
+from app.core.exception.responses import ERROR_TYPES
 
 logger = logging.getLogger(__name__)
-ERROR_TYPES = {
-    403: ForbiddenNamespaceError,
-    404: RouteNotFoundError,
-    405: MethodNotAllowedError,
-    415: UnsupportedMediaTypeError,
-    422: RequestValidationError,
-    500: InternalError,
-    502: LLMUnavailableError,
-    503: MCPUnavailableError,
-    504: RequestTimeoutError,
-}
 
 
 def _response(request: Request, status: int, exc: Exception, *, headers=None) -> JSONResponse:

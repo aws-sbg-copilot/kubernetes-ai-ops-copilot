@@ -5,10 +5,11 @@ from fastapi import APIRouter, Depends, Request
 from app.agent.orchestrator import AgentOrchestrator
 from app.api.dependencies import get_orchestrator, get_settings, get_trace_id
 from app.api.routing import JsonContentTypeRoute
-from app.api.schemas.chat import ChatRequest, ChatResponse, ErrorResponse
+from app.api.schemas.chat import ChatRequest, ChatResponse
 from app.core.config import Settings
+from app.core.exception.responses import CHAT_ERROR_RESPONSES
 from app.core.exception.exceptions import (
-    ForbiddenNamespaceError, InternalError, RequestTimeoutError,
+    CopilotError, ForbiddenNamespaceError, InternalError, RequestTimeoutError,
 )
 
 router = APIRouter(route_class=JsonContentTypeRoute)
@@ -16,7 +17,7 @@ router = APIRouter(route_class=JsonContentTypeRoute)
 
 @router.post(
     "/api/chat", response_model=ChatResponse,
-    responses={code: {"model": ErrorResponse} for code in (403, 404, 405, 415, 422, 500, 502, 503, 504)},
+    responses=CHAT_ERROR_RESPONSES,
 )
 async def chat(
     body: ChatRequest,
@@ -45,4 +46,8 @@ async def chat(
             raise RequestTimeoutError(
                 timeout_seconds=settings.agent_request_timeout_seconds,
             ) from exc
+        raise InternalError(operation="chat") from exc
+    except CopilotError:
         raise
+    except Exception as exc:
+        raise InternalError(operation="chat") from exc
