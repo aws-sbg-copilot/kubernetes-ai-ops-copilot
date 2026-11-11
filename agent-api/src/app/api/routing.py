@@ -1,21 +1,21 @@
-"""Content-Type enforcement before FastAPI parses the request body."""
-from collections.abc import Awaitable, Callable
-from fastapi import Request, Response
+"""Reject unsupported media types before parsing the chat request body."""
+from fastapi import Request
 from fastapi.routing import APIRoute
-from app.api.exception_handlers import error_response
+
+from app.core.exception.exceptions import UnsupportedMediaTypeError
 
 
 class JsonContentTypeRoute(APIRoute):
-    def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
+    def get_route_handler(self):
         original_handler = super().get_route_handler()
 
-        async def require_json(request: Request) -> Response:
-            content_types = request.headers.getlist("content-type")
+        async def require_json(request: Request):
+            content_types = tuple(request.headers.getlist("content-type"))
             if (
                 len(content_types) != 1
                 or content_types[0].split(";", 1)[0].strip().lower() != "application/json"
             ):
-                return error_response(request, 415)
+                raise UnsupportedMediaTypeError(content_types=content_types)
             return await original_handler(request)
 
         return require_json

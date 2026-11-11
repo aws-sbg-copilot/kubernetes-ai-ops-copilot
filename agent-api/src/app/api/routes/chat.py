@@ -2,14 +2,14 @@
 import asyncio
 from typing import Annotated
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse
 from app.agent.orchestrator import AgentOrchestrator
 from app.api.dependencies import get_orchestrator, get_settings, get_trace_id
-from app.api.exception_handlers import error_response
 from app.api.routing import JsonContentTypeRoute
 from app.api.schemas.chat import ChatRequest, ChatResponse, ErrorResponse
 from app.core.config import Settings
-from app.core.exceptions import RequestTimeoutError
+from app.core.exception.exceptions import (
+    ForbiddenNamespaceError, InternalError, RequestTimeoutError,
+)
 
 router = APIRouter(route_class=JsonContentTypeRoute)
 
@@ -24,9 +24,11 @@ async def chat(
     settings: Annotated[Settings, Depends(get_settings)],
     orchestrator: Annotated[AgentOrchestrator, Depends(get_orchestrator)],
     trace_id: Annotated[str, Depends(get_trace_id)],
-) -> ChatResponse | JSONResponse:
+) -> ChatResponse:
     if body.namespace != settings.target_namespace:
-        return error_response(request, 403)
+        raise ForbiddenNamespaceError(
+            requested_namespace=body.namespace, allowed_namespace=settings.target_namespace,
+        )
     deadline = asyncio.timeout(settings.agent_request_timeout_seconds)
     try:
         async with deadline:
@@ -35,15 +37,12 @@ async def chat(
                 progress=request.state.progress,
             )
             if result.status == "error":
-                # Untyped Agent failures are internal errors, not assumed LLM failures.
-                if result.evidence:
-                    request.state.progress.evidence = list(result.evidence)
-                if result.tool_calls:
-                    request.state.progress.tool_calls = list(result.tool_calls)
-                return error_response(request, 500)
+                # Only the explicitly verified progress journal is trusted on failure.
+                raise InternalError(operation="analyze")
             return ChatResponse.model_validate({**result.model_dump(), "trace_id": trace_id})
     except TimeoutError as exc:
         if deadline.expired():
-            raise RequestTimeoutError from exc
-        # An individual operation timeout is not the overall request deadline.
+            raise RequestTimeoutError(
+                timeout_seconds=settings.agent_request_timeout_seconds,
+            ) from exc
         raise

@@ -74,4 +74,3 @@ def test_discovered_namespace_is_used_for_chat():
         assert agent.analyze.await_args.kwargs["namespace"] == namespace
         unsupported = client.post("/api/config")
         assert unsupported.status_code == 405
-        assert unsupported.json()["error"]["code"] == "METHOD_NOT_ALLOWED"

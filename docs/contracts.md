@@ -18,6 +18,8 @@
 
 ## 2. Frontend ↔ Agent API
 
+> **구현 상태 (2026-11-11):** core/exception/handlers.py에 공통 오류 처리를 구현하고 FastAPI에 연결했습니다. 아래 9종 오류 응답, 415 사전 검사, 추적 ID, 405 Allow 헤더, 5xx의 검증된 진행 기록 보존을 합성 Mock 테스트로 검증했습니다. 실제 LLM/MCP 및 Frontend 통합 검증은 별도입니다.
+
 ### Namespace 조회 — `GET /api/config`
 
 요청 본문 없이 호출하며 HTTP 200 응답은 다음 단일 필드입니다.

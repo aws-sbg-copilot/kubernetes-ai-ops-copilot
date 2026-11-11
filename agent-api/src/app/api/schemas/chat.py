@@ -1,4 +1,4 @@
-"""Frontend request and separate success/error response models."""
+"""Frontend request and success response models."""
 from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
 from app.agent.schemas import AnalysisResult

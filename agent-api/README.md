@@ -6,7 +6,9 @@
 
 현재는 **HTTP API 기반 구현 단계**입니다. Python 3.12 패키지·설정 로더, FastAPI 시작 시 설정 검증, `/healthz`, `/api/config`와 `/api/chat`, 설정·API 계약 테스트를 구현했습니다. 실제 Agent Loop, 외부 Client 및 Dockerfile은 미구현입니다.
 
-`/api/chat`의 입력 검증과 Orchestrator 위임 경계는 동작합니다. 기본 Orchestrator는 미연결 상태이므로 유효한 요청에 **503**을 반환하며 진단 결과를 만들지 않습니다. 정상·근거 부족 응답은 테스트에서 합성 Mock으로 검증합니다. 실제 LLM/MCP Client 의존성은 해당 구현 단계에서 SDK 호환성을 확인해 추가합니다.
+`/api/chat`의 입력 검증과 Orchestrator 위임 경계는 동작합니다. 기본 Orchestrator는 미구현 상태로 `NotImplementedError`를 발생시키며, HTTP에서는 공통 **500 / INTERNAL_ERROR** 응답이 됩니다. 정상·근거 부족 응답은 테스트에서 합성 Mock으로 검증합니다. 실제 LLM/MCP Client 의존성은 해당 구현 단계에서 SDK 호환성을 확인해 추가합니다.
+
+2026-11-11: core/exception/exceptions.py의 예외를 handlers.py에서 공통 HTTP 응답으로 변환하도록 구현했습니다. FastAPI 검증 오류·HTTP 오류·예상하지 못한 실패도 같은 형식으로 반환합니다. 415 사전 검사, 403 Namespace 제한, 전체 deadline의 504 변환, 405 Allow 헤더, UUID 추적 ID를 지원합니다. 5xx에서는 요청별 AnalysisProgress에 기록된 검증·마스킹된 근거와 실제 Tool 호출 이력만 보존합니다. 로그는 추적 ID·오류 코드·HTTP 상태·예외 및 원인 타입을 기록하며 원문과 내부 컨텍스트를 출력하지 않습니다. 실제 Agent의 근거 검증은 아직 미구현입니다.
 
 ### 개발 환경 준비
 
