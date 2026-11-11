@@ -1,1 +1,43 @@
 @import "tailwindcss";
+
+@theme {
+  --color-k-bg: #0b0e14;          /* 전체 배경 */
+  --color-k-surface: #11151c;     /* 카드, 칩 배경 */
+  --color-k-input-bg: #0d1118;    /* 하단 입력 영역 배경 */
+  --color-k-line: #1f2630;        /* 구분선, 카드 테두리 */
+  --color-k-line-strong: #2a3240; /* 뱃지, 비활성 버튼 테두리 */
+  --color-k-text: #e6edf3;        /* 제목, 입력 글자 */
+  --color-k-text-2: #d6deeb;      /* 본문 */
+  --color-k-muted: #8b96a8;       /* 라벨, 안내 문구 */
+  --color-k-disabled: #7d8799;    /* 비활성 버튼 글자 */
+  --color-k-green: #7ee787;       /* 로고, 프롬프트, 활성 run */
+  --color-k-blue: #79c0ff;        /* read-only */
+  --color-k-yellow: #f2cc60;      /* scope의 namespace 값 */
+  --color-k-red: #ff7b72;         /* 1000자 초과 글자 수 */
+
+  --font-mono: "IBM Plex Mono", "IBM Plex Sans KR", monospace;
+  --font-kr: "IBM Plex Sans KR", sans-serif;
+
+  /* 입력창 블록 커서 깜빡임 (cmd 커서처럼 켜짐/꺼짐만) */
+  --animate-k-blink: k-blink 1s step-end infinite;
+
+  @keyframes k-blink {
+    0% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0;
+    }
+  }
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-k-bg);
+}
