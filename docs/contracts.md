@@ -18,6 +18,23 @@
 
 ## 2. Frontend ↔ Agent API
 
+> **구현 상태 (2026-11-11):** core/exception/handlers.py에 공통 오류 처리를 구현하고 FastAPI에 연결했습니다. 아래 9종 오류 응답, 415 사전 검사, 추적 ID, 405 Allow 헤더, 5xx의 검증된 진행 기록 보존을 합성 Mock 테스트로 검증했습니다. 실제 LLM/MCP 및 Frontend 통합 검증은 별도입니다.
+
+### Namespace 조회 — `GET /api/config`
+
+요청 본문 없이 호출하며 HTTP 200 응답은 다음 단일 필드입니다.
+
+```json
+{"target_namespace":"demo"}
+```
+
+- Agent 시작 시 검증한 실제 `TARGET_NAMESPACE`를 반환합니다. `demo`는 배포 예시이며 기본값이 아닙니다. 누락·빈 값·유효하지 않은 Namespace는 서버 시작을 실패시킵니다.
+- LLM, MCP, Kubernetes를 호출하지 않으며 Namespace 존재 여부나 RBAC 권한을 확인하지 않습니다. 다른 설정·자격증명은 반환하지 않습니다.
+- Frontend는 상대 경로 `/api/config`로 조회하고 결과를 표시한 뒤 `/api/chat`의 namespace로 전송합니다. 조회 중·실패 시 전송을 비활성화하며 임의 기본값으로 대체하지 않습니다.
+- 설정은 시작 시 한 번 로드합니다. 변경은 재시작 후 반영하며 오래된 Namespace로 보낸 chat 요청은 403으로 거부합니다.
+- 실패 응답에는 기존 공통 HTTP 오류 형식을 적용합니다. 성공 응답은 ChatResponse로 감싸지 않습니다.
+- Agent/MCP의 `TARGET_NAMESPACE`와 대상 RBAC는 배포에서 일치시켜야 합니다. Frontend·Helm 연동 검증은 별도입니다.
+
 ### 2.1 `POST /api/chat`
 
 ```json
@@ -29,8 +46,8 @@
 
 | 필드 | 타입 | 제약 |
 | --- | --- | --- |
-| `question` | string | 길이 1~1000, 공백만 금지 |
-| `namespace` | string | MVP에서 `TARGET_NAMESPACE`와 일치해야 함 (초기값 `demo`) |
+| `question` | string | 앞뒤 공백 제거 후 Python 문자열 기준 길이 1~1000, 공백만 금지. 제거한 값을 Agent에 전달 |
+| `namespace` | string | MVP에서 `TARGET_NAMESPACE`와 일치해야 함 (`demo`는 배포 예시) |
 
 Frontend는 `/api/chat` **상대 URL**로 요청합니다. 브라우저에서 Kubernetes 내부 Service DNS를 직접 호출하지 않습니다. `Content-Type: application/json` 사용.
 
@@ -100,11 +117,56 @@ Frontend는 `/api/chat` **상대 URL**로 요청합니다. 브라우저에서 Ku
 
 ### 2.4 HTTP 오류
 
-- 입력 타입/길이 위반: FastAPI/Pydantic의 HTTP **422** (Frontend는 `detail`을 사용자에게 그대로 덤프하지 않고 일반 메시지로 표시).
+- `POST /api/chat`은 본문 파싱 전에 Content-Type을 검사합니다. `application/json`만 허용하며 대소문자는 구분하지 않고 `; charset=utf-8` 같은 매개변수는 허용합니다. 헤더 누락·빈 값·중복 또는 다른 미디어 타입(`application/*+json` 포함)은 **415 / UNSUPPORTED_MEDIA_TYPE**입니다.
+- 415 본문은 `trace_id`, `status: "error"`, `answer: "JSON 형식의 요청만 지원합니다."`, `evidence: []`, `tool_calls: []`, `error: {"code": "UNSUPPORTED_MEDIA_TYPE", "message": "Content-Type은 application/json이어야 합니다."}`입니다. `trace_id`는 `X-Trace-ID`와 일치하며 Agent를 호출하지 않습니다.
+- 입력 필드 누락·타입/길이 위반·잘못된 JSON: HTTP **422**, 아래 공통 오류 응답. FastAPI 기본 `detail` 및 입력 원문은 반환하지 않음.
 - 허용되지 않은 Namespace: HTTP **403** (Tool 실행 전 Agent API도 검증).
 - LLM/MCP 서비스 장애 등 처리 실패: 적절한 **5xx**. 내부 예외 스택·비밀값을 응답에 포함하지 않음.
 - 성공 HTTP 200에서도 분석 상태가 `insufficient_evidence`일 수 있습니다.
-- 에러 본문을 일관된 ChatResponse로 반환하는 방식은 권장하지만, 실제 422의 FastAPI 표준 오류 본문과 혼동하지 않습니다. **Frontend는 non-2xx를 별도로 처리**합니다.
+- **Frontend는 non-2xx를 별도로 처리**합니다. 422 응답에는 기본 5개 필드와 `error.code`, `error.message`를 포함합니다. `trace_id`는 응답의 `X-Trace-ID`와 일치합니다.
+
+### 공통 오류 응답 및 상태 구분
+
+아래 모든 오류는 `trace_id`, `status: "error"`, 비어 있지 않은 `answer`,
+`evidence`, `tool_calls`, `error: {code, message}`를 반환합니다.
+HTTP 200에는 `error`가 없으며 `answered` 또는 `insufficient_evidence`만 사용합니다.
+`trace_id`는 UUID v4 문자열이며 `X-Trace-ID`와 일치합니다.
+
+| HTTP | error.code | 의미 |
+| --- | --- | --- |
+| 403 | FORBIDDEN_NAMESPACE | 허용되지 않은 Namespace |
+| 404 | NOT_FOUND | 존재하지 않는 HTTP 경로 |
+| 405 | METHOD_NOT_ALLOWED | 지원하지 않는 HTTP 메서드; Allow 헤더 유지 |
+| 415 | UNSUPPORTED_MEDIA_TYPE | JSON이 아닌 Content-Type |
+| 422 | VALIDATION_ERROR | 필드 누락·타입·길이·추가 필드·잘못된 JSON |
+| 500 | INTERNAL_ERROR | 예상하지 못한 내부 오류 또는 원인이 구분되지 않은 Agent 실패 |
+| 502 | LLM_UNAVAILABLE | LLM 서비스 실패 |
+| 503 | MCP_UNAVAILABLE | MCP/Kubernetes 조회 서비스 연결 불가 |
+| 504 | REQUEST_TIMEOUT | 전체 요청 처리 제한 시간 초과 |
+
+요청 형식과 필드를 먼저 검증한 후 Namespace를 확인합니다. 추가 요청 필드는 거부합니다.
+개별 Tool 오류는 HTTP 실패와 다르며, MCP의 NOT_FOUND를 HTTP 경로 404로 변환하지 않습니다.
+개별 작업 TimeoutError만으로 전체 시간 초과 504를 판정하지 않습니다.
+
+5xx에서도 이미 검증·마스킹된 근거와 실제 실행한 Tool 이력을 보존합니다.
+확보하지 못한 결과는 []이며 미검증 LLM 주장이나 민감정보를 담지 않습니다.
+예외 원문·입력 원문·스택을 answer/error.message에 노출하지 않습니다.
+
+422 합성 예시:
+
+```json
+{
+  "trace_id": "example-validation-error",
+  "status": "error",
+  "answer": "요청 데이터 형식이 올바르지 않습니다.",
+  "evidence": [],
+  "tool_calls": [],
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "요청 데이터 형식이 올바르지 않습니다."
+  }
+}
+```
 
 ### 2.5 `GET /healthz`
 
@@ -127,7 +189,7 @@ Frontend는 `/api/chat` **상대 URL**로 요청합니다. 브라우저에서 Ku
 | `get_deployment` | `namespace`, `deployment_name` | 없음 | Deployment replicas, containers, selector, conditions |
 | `get_replicasets` | `namespace` | `deployment_name?` | `items[]` ReplicaSet 요약·소유 관계 |
 
-- `namespace == TARGET_NAMESPACE`만 허용(초기값 `demo`). MCP Server는 불일치 입력을 Kubernetes 조회 전에 `FORBIDDEN`으로 거부합니다. MCP Server 자체 검사 + Kubernetes RBAC 이중 방어.
+- `namespace == TARGET_NAMESPACE`만 허용(`demo`는 배포 예시). MCP Server는 불일치 입력을 Kubernetes 조회 전에 `FORBIDDEN`으로 거부합니다. MCP Server 자체 검사 + Kubernetes RBAC 이중 방어.
 - 모든 Tool은 인자 타입·Kubernetes 리소스 이름을 입력 스키마와 서버 코드에서 검증합니다. Kubernetes Python Client를 사용하며 `kubectl` shell 문자열을 조합해 실행하지 않습니다.
 - `label_selector`는 Kubernetes Label Selector 문법을 사용하되 과도한 입력은 제한합니다.
 - `get_pod_logs`: `tail_lines` 기본 **100**, 최대 **200**, 반환 텍스트 최대 **16 KiB**, `previous` 기본 `false`.
