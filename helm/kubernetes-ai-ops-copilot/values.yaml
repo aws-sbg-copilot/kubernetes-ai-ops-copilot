@@ -1,0 +1,10 @@
+# 이 Chart 의 기본값
+# 환경마다 다른 값은 values-local.yaml / values-eks/yaml 에서 덮어씀.
+
+# MCP 가 조회할 대상 namespace
+targetNamespace: demo
+
+# MCP Pod 가 사용할 ServiceAccount
+mcp:
+  serviceAccount:
+    name: kubernetes-mcp-reader

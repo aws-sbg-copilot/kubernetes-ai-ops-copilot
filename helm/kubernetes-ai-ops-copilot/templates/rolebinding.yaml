@@ -1,0 +1,18 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: copilot-readonly-binding
+  namespace: {{ .Values.targetNamespace }}
+  labels:
+    app.kubernetes.io/name: kubernetes-mcp
+    app.kubernetes.io/part-of: {{ .Chart.Name }}
+# 누구에게 줄지: copilot-system의 MCP ServiceAccount
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.mcp.serviceAccount.name }}
+    namespace: {{ .Release.Namespace }}
+# 무엇을 줄지: 같은 namespace의 copilot-readonly Role
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: copilot-readonly

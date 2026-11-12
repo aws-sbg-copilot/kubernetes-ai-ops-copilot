@@ -1,0 +1,5 @@
+# Minikube 로컬 개발용 values.
+# 사용: helm upgrade --install copilot ./helm/kubernetes-ai-ops-copilot \
+#         -n copilot-system --create-namespace -f ./helm/values-local.yaml
+
+targetNamespace: demo
