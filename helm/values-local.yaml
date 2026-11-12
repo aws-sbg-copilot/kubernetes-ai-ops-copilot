@@ -3,3 +3,9 @@
 #         -n copilot-system --create-namespace -f ./helm/values-local.yaml
 
 targetNamespace: demo
+
+mcp:
+  image:
+    repository: copilot-mcp
+    tag: dev
+    pullPolicy: IfNotPresent   # minikube image load로 넣은 이미지를 쓰기 위해 필수
