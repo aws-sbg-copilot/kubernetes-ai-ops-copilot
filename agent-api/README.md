@@ -4,9 +4,45 @@
 
 ## 현재 상태
 
-현재는 **HTTP API 기반 구현 단계**입니다. Python 3.12 패키지·설정 로더, FastAPI 시작 시 설정 검증, `/healthz`, `/api/config`와 `/api/chat`, 설정·API 계약 테스트를 구현했습니다. 실제 Agent Loop, 외부 Client 및 Dockerfile은 미구현입니다.
+현재는 **HTTP API, LLM Client 및 주입 가능한 Agent Loop 구현 단계**입니다. Python 3.12 패키지·설정 로더, FastAPI 시작 시 설정 검증, `/healthz`, `/api/config`와 `/api/chat`, 비동기 LLM Client, Evidence 생성·출처 검증 및 Mock 테스트를 구현했습니다. 실제 MCP Client·Tool Adapter·최종 답변 검증기 및 Dockerfile은 미구현입니다.
 
-`/api/chat`의 입력 검증과 Orchestrator 위임 경계는 동작합니다. 기본 Orchestrator는 미구현 상태로 `InternalError(operation="orchestrator_not_configured")`를 발생시키며, HTTP에서는 공통 **500 / INTERNAL_ERROR** 응답이 됩니다. 정상·근거 부족 응답은 테스트에서 합성 Mock으로 검증합니다. 실제 LLM/MCP Client 의존성은 해당 구현 단계에서 SDK 호환성을 확인해 추가합니다.
+### Agent Loop와 빈 프롬프트
+
+`agent/prompts.py`의 `SYSTEM_PROMPT`는 사용자 요청에 따라 빈 문자열입니다. `LoopOrchestrator`는 Settings, LLMClient, MCPClient, ToolAdapter를 생성자로 주입받습니다. MCP·Adapter·ResultPolicy의 내부 연결 계약은 `agent/ports.py`에 정의합니다. 현재 이 경계의 실제 구현 대신 합성 Mock으로 실행 흐름을 검증했습니다.
+
+- 요청마다 별도 대화 이력·관측 목록·호출 카운터를 만들고, 도구 발견 → LLM → 인자 검증 → MCP 실행 → 결과 반환을 반복합니다. reasoning을 포함한 응답 항목과 원래 call_id를 보존합니다.
+- 발견된 6개 조회 도구만 노출하며 요청 Namespace와 각 실행 인자의 Namespace를 검사합니다. Adapter는 전체 인자 스키마 검사, 결과 envelope 검증·마스킹·크기 제한을 구현해야 합니다.
+- Settings의 LLM/MCP 호출 횟수 및 전체/개별 시간을 적용합니다. 도구별 실패는 기록하고 계속할 수 있으며, 전체 타임아웃과 외부 취소 시 진행 기록을 유지합니다. 발견·실행 전 거부는 실행 이력에 넣지 않습니다.
+- `ResultPolicy.evidence()`는 각 call_id의 실제 관측에서 검증된 근거를 추출하고, `finish()`는 답변을 검증하거나 호출 제한 시 추가 LLM 호출 없이 답변을 만듭니다. 정책은 요청 간 상태를 공유하면 안 됩니다.
+- 기본 `ConservativeResultPolicy`는 EvidenceBuilder에서 관측 근거를 생성하지만, 최종 답변 검증기가 없어 `insufficient_evidence`를 반환합니다. 미검증 LLM 텍스트를 진단 답변으로 공개하지 않습니다.
+- 기존 `create_app(orchestrator_factory=...)`로 LoopOrchestrator를 주입할 수 있으며 이 경로는 API Mock 테스트로 확인했습니다. 기본 앱은 실제 MCP/Adapter가 없으므로 여전히 UnavailableOrchestrator를 사용합니다.
+
+검증: `uv run --locked pytest -q`로 합성 테스트를 실행합니다. 실제 LLM/MCP/Kubernetes 통합과 빈 프롬프트의 진단 품질은 검증하지 않았습니다.
+
+### Evidence 생성과 검증
+
+기존 `agent/schemas.py`의 `Evidence(tool, resource, field, value)` 응답 모델을 유지합니다.
+`evidence/builder.py`의 `EvidenceBuilder.build(observation)`은 Adapter에서 검증한 성공 payload의 허용 필드만 추출합니다. Pod 컨테이너 종료 상태·재시작 수·자원 설정, Deployment/ReplicaSet replica 수, 실제 ownerReferences, Event type/reason을 원본 경로 또는 계약된 Event 경로로 매핑합니다. 추출 대상이 아닌 필드는 생략합니다.
+
+`evidence/validator.py`의 `EvidenceValidator.validate(candidate, call_id=..., observations=...)`는 정확히 하나의 호출 관측과 tool/resource/field/value 및 값 타입을 대조합니다. 호출 ID는 내부 출처 추적용이며 HTTP 필드를 추가하지 않습니다. 필드 누락과 null, bool과 int, 반복 조회 결과를 구분합니다. 출처가 모호하거나 일치하지 않으면 False를 반환합니다.
+
+Builder는 전체 MCP 스키마 검증·마스킹을 대체하지 않습니다. 로그와 Event message, labels/annotations는 현재 추출하지 않습니다. list_pods의 currentReason만으로 Waiting/Terminated를 추측하거나 exit code 137에서 OOMKilled를 추론하지 않습니다. 이 기능은 관측 필드 검증이며 자연어 최종 답변의 타당성 판정은 별도 구현 대상입니다.
+
+`/api/chat`의 입력 검증과 Orchestrator 위임 경계는 동작합니다. 기본 Orchestrator는 미구현 상태로 `InternalError(operation="orchestrator_not_configured")`를 발생시키며, HTTP에서는 공통 **500 / INTERNAL_ERROR** 응답이 됩니다. 정상·근거 부족 응답은 테스트에서 합성 Mock으로 검증합니다. LLM Client는 아직 HTTP 실행 경로에 연결하지 않았습니다.
+
+### LLM Client
+
+`app.llm.client.OpenAILLMClient`는 공식 OpenAI Python SDK의 비동기 Responses API를 한 번 호출합니다. `LLMClient` Protocol로 Mock을 주입할 수 있습니다. 생성 시 Settings의 모델과 키를 사용하며, 직접 SDK Client를 주입하면 그 객체의 종료 책임은 호출자에게 있습니다. 자체 생성한 Client는 `async with` 또는 `aclose()`로 닫습니다.
+
+- `generate(instructions=..., input_items=..., tools=..., timeout_seconds=...)`에 Agent가 관리하는 지침·대화 이력·Function Tool 정의·남은 요청 시간을 전달합니다.
+- 반환값은 `text`, `function_calls`, `output_items`, `refusals`입니다. `function_calls`의 인자는 검증 전 문자열이며 Tool Adapter가 JSON 파싱·권한·Namespace·스키마를 검사해야 합니다. 거절 응답은 `refusals`로 구분합니다.
+- 다음 호출은 기존 이력에 `output_items` 전체를 추가한 뒤, 각 호출의 `call_id`와 일치하는 `function_call_output`을 추가합니다. reasoning 항목도 유지합니다. 클라이언트는 요청 간 이력을 보관하지 않습니다.
+- `store=False`와 encrypted reasoning 전달을 사용합니다. 자동 재시도는 비활성화하고 시간 제한은 전달된 남은 시간과 전체 요청 설정 중 작은 값입니다. 호출 횟수 제한은 이후 Agent에서 구현합니다.
+- 연결·HTTP 오류, 미완료·빈 응답은 안전한 `LLMUnavailableError`로 변환합니다. 외부 취소는 그대로 전파하므로 API의 전체 deadline 처리가 유지됩니다. LLM 결과는 검증된 Evidence가 아닙니다.
+
+`tests/test_llm_client.py`는 실제 SDK와 합성 HTTP transport로 요청, 다중 함수 호출, 이력 보존, 거절·오류·취소 및 자원 종료를 검사합니다. 실제 API 호출이나 실제 키는 사용하지 않습니다.
+
+참고: [공식 Function Calling 문서](https://developers.openai.com/api/docs/guides/function-calling), [Python SDK 문서](https://developers.openai.com/api/reference/python).
 
 2026-11-11: core/exception/exceptions.py의 예외를 handlers.py에서 공통 HTTP 응답으로 변환하도록 구현했습니다. FastAPI 검증 오류·HTTP 오류·예상하지 못한 실패도 같은 형식으로 반환합니다. 415 사전 검사, 403 Namespace 제한, 전체 deadline의 504 변환, 405 Allow 헤더, UUID 추적 ID를 지원합니다. 5xx에서는 요청별 AnalysisProgress에 기록된 검증·마스킹된 근거와 실제 Tool 호출 이력만 보존합니다. 로그는 추적 ID·오류 코드·HTTP 상태·예외 및 원인 타입을 기록하며 원문과 내부 컨텍스트를 출력하지 않습니다. 실제 Agent의 근거 검증은 아직 미구현입니다.
 
