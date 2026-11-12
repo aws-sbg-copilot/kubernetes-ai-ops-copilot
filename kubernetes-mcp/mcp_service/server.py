@@ -18,6 +18,9 @@ from mcp.types import (
     CallToolRequestParams, CallToolResult, ListToolsResult,
     PaginatedRequestParams, TextContent, Tool,
 )
+from starlette.requests import Request
+from starlette.responses import PlainTextResponse
+from starlette.routing import Route
 from .core import KubernetesTools
 
 
@@ -89,3 +92,10 @@ async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) ->
 
 server = Server("Kubernetes AI Ops Copilot",on_list_tools=list_tools,on_call_tool=call_tool)
 app = server.streamable_http_app()
+
+
+async def health(request: Request) -> PlainTextResponse:
+    """Kubernetes probe용. MCP 프로토콜과 무관한 단순 GET에 200을 반환한다."""
+    return PlainTextResponse("OK")
+
+app.router.routes.append(Route("/health", health, methods=["GET"]))

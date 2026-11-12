@@ -34,6 +34,8 @@ python -m uvicorn mcp_service.server:app --host 127.0.0.1 --port 8000
 
 MCP Client 연결 URI: `http://127.0.0.1:8000/mcp`.
 
+헬스체크: `GET /health` → `200 OK` (본문 `OK`). Kubernetes readiness/liveness probe용이며 MCP 프로토콜과 무관함. `/mcp`는 MCP 요청(POST + JSON-RPC)만 처리하므로 probe 경로로 쓰지 말 것.
+
 클러스터 내부 배포에서는 `K8S_CONFIG_MODE=incluster`(기본) 사용. MCP Pod에는 `copilot-system/kubernetes-mcp-reader` ServiceAccount를 연결하고, 조회 대상 `demo` Namespace에만 `get/list`를 허용하는 Role/RoleBinding이 필요함. `TARGET_NAMESPACE` 값을 Helm에서 Agent와 MCP에 동일하게 주입해야 함.
 
 **주의:** 로컬 `kubeconfig`는 기존 개발자 권한으로 실행될 수 있어 그 자체로 Read-only를 강제하지 않음. 실제 안전성 검증은 최소 권한 ServiceAccount와 RBAC로 실시해야 함. MCP 서버는 외부에 노출하지 말 것.
