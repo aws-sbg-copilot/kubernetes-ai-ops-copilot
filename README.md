@@ -578,6 +578,23 @@ EKS에 사용할 이미지는 먼저 접근 가능한 레지스트리에 업로�
 4. PR에서 변경 목적, 검증 결과, 영향받는 인터페이스를 설명합니다.
 5. 가능하면 **다른 팀원 1명 리뷰 및 CI 통과** 후 squash merge합니다. 브랜치 규칙 강제 여부는 Organization 플랜에 따라 달라질 수 있습니다.
 
+### CI (GitHub Actions)
+
+`.github/workflows/ci.yml`이 `main` 대상 PR, `main` push, 수동 실행(`workflow_dispatch`) 시 동작합니다. 변경된 컴포넌트의 job만 실행되며, `ci.yml`을 수정하거나 수동 실행하면 전체 job이 실행됩니다. 같은 PR에 새 커밋이 올라오면 이전 실행은 취소됩니다.
+
+| job | 대상 경로 | 검증 내용 |
+|---|---|---|
+| `helm` | `helm/**` | `helm lint` + `helm template` (`values-local.yaml`, `values-eks.yaml`) |
+| `kubernetes-mcp` | `kubernetes-mcp/**` | `pytest`, `docker build` (push 없음) |
+| `agent-api` | `agent-api/**` | `uv run --locked pytest` |
+| `frontend` | `frontend/**` | `npm ci` → `lint` → `test` → `build` |
+| `demo-app` | `demo-app/**` | `python -m pytest -q` |
+| `ci-result` | - | 위 job 결과 집계 (실패·취소 시 실패, skip은 통과) |
+
+- 브랜치 보호 규칙을 적용할 경우 required check는 `ci-result` 하나만 지정합니다.
+- 워크플로는 Secret을 사용하지 않습니다. 테스트에 외부 API Key가 필요하지 않도록 유지합니다.
+- PR 전에 변경한 컴포넌트의 테스트 명령을 로컬에서 먼저 실행합니다. 명령은 위 표 및 각 컴포넌트 README를 따릅니다.
+
 ### 작업 전 확인
 
 ```bash
