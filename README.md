@@ -88,7 +88,7 @@ kubectl get pods -A
 
 이 섹션은 프로젝트의 모든 컴포넌트를 Docker 이미지로 빌드하고, Minikube에 Helm Chart를 이용하여 배포하는 표준 절차를 설명합니다.
 
-**현재 상태:** 아래는 **구현 예정**인 목표 절차입니다. 현재 소스 폴더에는 `.gitkeep`만 있으며, 애플리케이션·Dockerfile·Helm Chart·환경별 values·CI는 아직 구현되지 않았습니다. 관련 구현과 검증이 끝난 뒤 실행합니다.
+**현재 상태:** 아래는 전체 시스템 기준의 목표 절차입니다. 현재 Helm Chart에는 **MCP Server 배포(Deployment/Service)와 읽기 전용 ServiceAccount·RBAC만 구현**되어 있으며, Frontend·Agent API·Demo App 배포와 CI는 아직 구현되지 않았습니다. 지금 실행 가능한 MCP 단독 배포·검증 절차는 [10-1. MCP Server 배포 확인](#10-1-mcp-server-배포-확인-구현됨)을 참고합니다.
 
 ### 1. 준비 사항
 
@@ -376,6 +376,59 @@ http://kubernetes-mcp:8000/mcp
 ```
 
 이 주소는 Kubernetes 내부 DNS를 이용하므로 로컬 PC의 일반 브라우저에서 직접 접근하는 주소가 아닙니다.
+
+### 10-1. MCP Server 배포 확인 (구현됨)
+
+현재 Helm Chart로 배포되는 MCP 관련 리소스:
+
+| 리소스 | 이름 | Namespace | 비고 |
+|---|---|---|---|
+| Deployment | `kubernetes-mcp` | `copilot-system` | 이미지 `.Values.mcp.image`, `TARGET_NAMESPACE` 주입 |
+| Service | `kubernetes-mcp` | `copilot-system` | ClusterIP, 포트 8000 (외부 노출 없음) |
+| ServiceAccount | `kubernetes-mcp-reader` | `copilot-system` | MCP Pod 실행 신원 |
+| Role / RoleBinding | `copilot-readonly` / `copilot-readonly-binding` | `demo` (`targetNamespace`) | pods, pods/log, events, deployments, replicasets `get/list`만 허용 |
+
+Readiness/Liveness probe는 `GET /health`(200 OK)를 사용합니다. `/mcp`는 MCP 요청(POST + JSON-RPC)만 처리하므로 probe 경로로 쓰지 않습니다.
+
+```bash
+# 0. 대상 클러스터와 조회 대상 Namespace 확인
+kubectl config current-context          # minikube
+kubectl get ns demo || kubectl create namespace demo
+
+# 1. 이미지 빌드 및 로드
+docker build -t copilot-mcp:dev kubernetes-mcp/
+minikube image load copilot-mcp:dev
+
+# 2. 배포
+helm upgrade --install copilot ./helm/kubernetes-ai-ops-copilot \
+  -n copilot-system --create-namespace -f ./helm/values-local.yaml
+
+# 3. 상태 확인 (READY 1/1, Endpoints에 Pod IP:8000 표시)
+kubectl get pods -n copilot-system
+kubectl get svc,endpointslices -n copilot-system
+
+# 4. ServiceAccount 확인 → kubernetes-mcp-reader
+kubectl get pod -n copilot-system -l app.kubernetes.io/name=kubernetes-mcp \
+  -o jsonpath='{.items[0].spec.serviceAccountName}'
+
+# 5. 접근 확인 (port-forward 유지한 채 다른 터미널에서 curl)
+kubectl port-forward svc/kubernetes-mcp 8000:8000 -n copilot-system
+curl -i localhost:8000/health   # 200 OK
+curl -i localhost:8000/mcp      # 4xx 응답 + mcp-session-id 헤더면 MCP 서버까지 연결된 것
+```
+
+실제 Tool 호출은 MCP Inspector(`npx @modelcontextprotocol/inspector`)에서 Transport `Streamable HTTP`, URL `http://localhost:8000/mcp`로 연결해 확인합니다. `list_pods(namespace=demo)`는 `ok: true`, `list_pods(namespace=kube-system)`은 `FORBIDDEN`이어야 합니다.
+
+RBAC 최소 권한 확인:
+
+```bash
+SA=system:serviceaccount:copilot-system:kubernetes-mcp-reader
+kubectl auth can-i list pods -n demo --as=$SA          # yes
+kubectl auth can-i list pods -n kube-system --as=$SA   # no
+kubectl auth can-i delete pods -n demo --as=$SA        # no
+```
+
+**주의:** 이미지 태그가 `dev`로 고정되어 있으므로, 코드 수정 후 이미지를 다시 로드해도 실행 중인 Pod는 자동으로 교체되지 않습니다. `kubectl rollout restart deployment/kubernetes-mcp -n copilot-system`으로 재시작합니다.
 
 ### 11. 웹 UI 접속
 

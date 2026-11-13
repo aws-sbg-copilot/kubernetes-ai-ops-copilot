@@ -8,3 +8,8 @@ targetNamespace: demo
 mcp:
   serviceAccount:
     name: kubernetes-mcp-reader
+  # MCP 컨테이너 이미지 (EKS에서는 values-eks.yaml에서 레지스트리 경로로 덮어씀)
+  image:
+    repository: copilot-mcp
+    tag: dev
+    pullPolicy: IfNotPresent
