@@ -39,10 +39,12 @@ class ToolAdapter(Protocol):
         """
         ...
 
-    def payload(self, raw: object, *, namespace: str) -> dict[str, Any]:
-        """Validate the project envelope and schema, mask sensitive data, bound size.
+    def payload(self, raw: object, *, namespace: str, tool: str,
+                arguments: dict[str, Any]) -> dict[str, Any]:
+        """Validate the envelope and tool-specific data against the original arguments.
 
-        Return the complete JSON-serializable envelope, not just data.
+        Mask sensitive data and bound size. Return the complete JSON-serializable
+        envelope, not just data. The loop retains call_id; no last-call state here.
         """
         ...
 
@@ -66,7 +68,7 @@ class ResultPolicy(Protocol):
 
 
 class ConservativeResultPolicy(ResultPolicy):
-    """Extract observed evidence; keep answers conservative until claim validation exists."""
+    """Extract observed evidence and validate final diagnosis references."""
 
     def evidence(self, observation: Observation) -> list[Evidence]:
         from app.evidence.builder import EvidenceBuilder
@@ -74,7 +76,6 @@ class ConservativeResultPolicy(ResultPolicy):
         return EvidenceBuilder().build(observation)
 
     def finish(self, *, question, observations, response, reason) -> AnalysisResult:
-        answer = "관측된 필드는 근거로 제공하지만, 최종 답변 검증이 아직 구현되지 않아 진단을 확정할 수 없습니다."
-        if reason != "final":
-            answer = "실행 횟수 제한에 도달했습니다. " + answer
-        return AnalysisResult(status="insufficient_evidence", answer=answer)
+        from app.agent.result_policy import finish_diagnosis
+
+        return finish_diagnosis(observations=observations, response=response, reason=reason)

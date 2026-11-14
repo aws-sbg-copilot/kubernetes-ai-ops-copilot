@@ -125,7 +125,9 @@ class LoopOrchestrator(AgentOrchestrator):
                     except TimeoutError:
                         payload = self._failure(namespace, "TIMEOUT", "Tool 조회 시간이 초과되었습니다.")
                     else:
-                        payload = self.adapter.payload(raw, namespace=namespace)
+                        payload = self.adapter.payload(
+                            raw, namespace=namespace, tool=call.name, arguments=deepcopy(arguments),
+                        )
                     if payload.get("ok") is True:
                         entry.status = "success"
                     elif payload.get("ok") is not False:
@@ -133,7 +135,10 @@ class LoopOrchestrator(AgentOrchestrator):
                     observation = Observation(call.call_id, call.name, deepcopy(arguments), deepcopy(payload))
                     observations.append(observation)
                     if payload["ok"]:
-                        progress.evidence.extend(self.result_policy.evidence(deepcopy(observation)))
+                        facts = self.result_policy.evidence(deepcopy(observation))
+                        progress.evidence.extend(facts)
+                        # Internal LLM context only; retain the original MCP observation.
+                        payload = {**payload, "verified_evidence": [fact.model_dump() for fact in facts]}
                 history.append({
                     "type": "function_call_output", "call_id": call.call_id,
                     "output": json.dumps(payload, ensure_ascii=False, allow_nan=False),

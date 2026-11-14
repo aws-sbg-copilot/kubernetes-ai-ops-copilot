@@ -42,7 +42,7 @@ class Adapter:
             raise RejectedToolCall()
         return value
 
-    def payload(self, raw, *, namespace):
+    def payload(self, raw, *, namespace, tool, arguments):
         return raw
 
 
@@ -80,7 +80,10 @@ def test_round_trip_empty_prompt_and_history():
     assert len(result.tool_calls) == 2
     assert len(result.evidence) == 2
     first, second = [entry.kwargs for entry in llm.generate.call_args_list]
-    assert first["instructions"] == second["instructions"] == ""
+    from app.agent.prompts import SYSTEM_PROMPT
+
+    assert SYSTEM_PROMPT
+    assert first["instructions"] == second["instructions"] == SYSTEM_PROMPT
     assert [t["name"] for t in first["tools"]] == ["list_pods"]
     assert len(first["input_items"]) == 1
     assert [item["call_id"] for item in second["input_items"] if item.get("type") == "function_call_output"] == ["call_1", "call_2"]
