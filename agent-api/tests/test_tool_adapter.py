@@ -304,5 +304,12 @@ def test_sdk_client_adapter_loop_preserves_call_ids_evidence_and_rejection():
         delivered = json.loads(outputs[1]["output"])
         facts = delivered.pop("verified_evidence")
         assert any(fact["value"] == "OOMKilled" for fact in facts)
+        # Repeated calls of the same tool have distinct, copyable references
+        # in the result body, without relying on SDK call metadata visibility.
+        for output in outputs[1:]:
+            entries = json.loads(output["output"])["verified_evidence"]
+            for index, fact in enumerate(entries):
+                assert fact["citation"] == {"call_id": output["call_id"], "evidence_index": index}
+        assert all("citation" not in fact.model_dump() for fact in outcome.evidence)
         assert delivered == envelope()
     asyncio.run(run())

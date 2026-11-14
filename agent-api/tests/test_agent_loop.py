@@ -164,6 +164,29 @@ def test_default_policy_does_not_publish_unverified_claims():
     assert result.evidence == []
 
 
+def test_list_pods_diagnosis_copies_reference_from_result_body():
+    agent, llm, mcp = setup([])
+    mcp.call_tool.return_value["data"] = {"items": [{"name": "synthetic-app", "phase": "Running",
+        "containers": [{"name": "app", "ready": True, "restartCount": 1}]}]}
+
+    async def generate(**kwargs):
+        outputs = [item for item in kwargs["input_items"] if item.get("type") == "function_call_output"]
+        if not outputs:
+            return turn(FunctionCall("call_opaque_123", "list_pods", '{"namespace":"demo"}'))
+        facts = json.loads(outputs[0]["output"])["verified_evidence"]
+        restart = next(fact for fact in facts if fact["field"].endswith(".restartCount"))
+        return turn(text=json.dumps({"status": "insufficient_evidence",
+            "answer": "재시작 1회가 관측됐지만 직전 종료 원인은 미확인입니다.",
+            "citations": [restart["citation"]]}))
+
+    llm.generate.side_effect = generate
+    result = run(agent)
+    assert result.answer == "재시작 1회가 관측됐지만 직전 종료 원인은 미확인입니다."
+    assert result.status == "insufficient_evidence"
+    assert result.tool_calls[0].tool == "list_pods"
+    assert any(fact.field.endswith(".restartCount") and fact.value == 1 for fact in result.evidence)
+
+
 def test_api_injection_and_request_isolation():
     agent, _, _ = setup([turn(call()), turn(text="one"), turn(text="two")], Policy())
     app = create_app(settings_loader=lambda: agent.settings, orchestrator_factory=lambda _: agent)

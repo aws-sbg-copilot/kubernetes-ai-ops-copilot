@@ -64,9 +64,9 @@ def wire(monkeypatch, mode="ok"):
             if mode == "diagnosis":
                 result_item = next(item for item in body["input"] if item.get("type") == "function_call_output")
                 facts = json.loads(result_item["output"])["verified_evidence"]
-                index = next(i for i, fact in enumerate(facts) if fact["value"] == "OOMKilled")
+                fact = next(fact for fact in facts if fact["value"] == "OOMKilled")
                 final_text = json.dumps({"status": "answered", "answer": f"{pod_name}/app의 직전 종료 사유는 OOMKilled입니다.",
-                    "citations": [{"call_id": result_item["call_id"], "evidence_index": index}]})
+                    "citations": [fact["citation"]]})
             output = [{"id": "msg_1", "type": "message", "role": "assistant", "status": "completed",
                        "content": [{"type": "output_text", "text": final_text, "annotations": []}]}]
         return httpx.Response(200, json={

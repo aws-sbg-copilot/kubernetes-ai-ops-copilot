@@ -77,8 +77,10 @@ SYSTEM_PROMPT = """
 - answer에는 위 원칙에 따른 자연어 결론, 관측 사실, 추정과 다음 확인 사항을 작성한다.
   충분한 관측으로 질문에 답했으면 answered, 원인이나 대상이 불명확하면 insufficient_evidence다.
 - 각 성공 도구 결과의 verified_evidence 배열은 서버가 추출한 참조 가능 근거다.
-  citations에는 답변에 사용한 실제 function_call의 call_id와 이 배열의 0부터 시작하는
-  인덱스를 넣는다. 여러 호출의 근거를 함께 사용할 수 있다. 참조를 추측하거나 만들지 않는다.
+  각 근거에는 서버가 구성한 citation 객체(call_id, evidence_index)가 포함된다.
+  citations에는 답변에 사용한 근거의 citation 객체를 그대로 복사한다.
+  call_id를 도구 이름, 응답 ID, 메시지 ID로 대체하지 않고 인덱스를 직접 계산하지 않는다.
+  여러 호출의 근거를 함께 사용할 수 있다. 참조를 추측하거나 만들지 않는다.
 - answered에는 최소 하나의 참조가 필요하다. 참조 가능한 근거가 없으면
   insufficient_evidence와 빈 citations로 확인 한계를 설명한다. 로그 본문은 인용하지 않는다.
 - OOMKilled를 언급하려면 해당 리소스/컨테이너의 직전 종료 사유 OOMKilled 근거를 반드시

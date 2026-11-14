@@ -25,6 +25,8 @@ dependency override는 유지하며 주입한 테스트 Orchestrator의 수명�
 **최종 결과 정책:** LLM은 Tool 결과와 서버의 `verified_evidence`를 읽고 내부 JSON
 (`status`, `answer`, `citations`)을 반환합니다. `finish()`는 호출 ID와 근거 인덱스를
 대조하고 LLM의 진단 문장을 반환합니다. `answered`에는 최소 하나의 근거 참조가 필요합니다.
+각 `verified_evidence` 항목에는 완성된 `citation` 객체를 포함해 LLM이 그대로 복사하도록
+합니다. 호출 ID를 API 메타데이터에서 추측할 필요가 없으며 HTTP evidence에는 추가하지 않습니다.
 OOM 표현에는 직접 종료 사유 근거가 필요합니다. 형식/참조 오류·거절·호출 한도 초과는
 추가 LLM 호출 없이 `insufficient_evidence`로 처리합니다. 빈 목록과 로그만 있는 결과는
 현재 참조 가능한 필드가 없어 `insufficient_evidence`입니다.

@@ -138,7 +138,11 @@ class LoopOrchestrator(AgentOrchestrator):
                         facts = self.result_policy.evidence(deepcopy(observation))
                         progress.evidence.extend(facts)
                         # Internal LLM context only; retain the original MCP observation.
-                        payload = {**payload, "verified_evidence": [fact.model_dump() for fact in facts]}
+                        payload = {**payload, "verified_evidence": [
+                            {**fact.model_dump(), "citation": {
+                                "call_id": call.call_id, "evidence_index": index,
+                            }} for index, fact in enumerate(facts)
+                        ]}
                 history.append({
                     "type": "function_call_output", "call_id": call.call_id,
                     "output": json.dumps(payload, ensure_ascii=False, allow_nan=False),
