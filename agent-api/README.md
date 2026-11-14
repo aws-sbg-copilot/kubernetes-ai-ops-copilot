@@ -45,6 +45,20 @@ settings = load_settings()  # 프로세스 환경변수 사용, LLM_MODEL 필수
 
 실제 키 없이 합성 모델명으로 설정 검증·Mock 개발이 가능합니다. `OPENAI_API_KEY`의 빈 문자열은 `None`으로 처리하며, 실제 LLM Client 구현 시 키 존재 여부를 검사해야 합니다. 키는 `SecretStr`로 보관하고 일반 직렬화와 설정 객체 repr에서 제외합니다. 검증 오류 문자열에서도 입력값을 숨기지만 오류 객체 전체나 설정 전체를 로그에 남기지 않습니다.
 
+### Docker로 실행
+
+```bash
+docker build -t agent-api:dev .
+docker run --rm --name agent-api -p 8001:8001 \
+  -e LLM_MODEL=synthetic-model -e TARGET_NAMESPACE=demo \
+  agent-api:dev
+curl localhost:8001/healthz   # {"status":"ok"}
+```
+
+- `python:3.12-slim` + uv, `uv sync --locked`로 의존성 설치
+- non-root(UID 10001)로 실행
+- `LLM_MODEL`, `TARGET_NAMESPACE` 등 설정은 런타임 env로 주입 (이미지에 `.env` 미포함)
+
 ## 먼저 읽을 문서
 
 | 문서 | 용도 |
