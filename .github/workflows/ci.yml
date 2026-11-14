@@ -110,6 +110,9 @@ jobs:
       - name: Test
         run: uv run --locked pytest
 
+      - name: Docker build (no push)
+        run: docker build -t agent-api:ci .
+
   frontend:
     needs: changes
     if: needs.changes.outputs.frontend == 'true' || github.event_name == 'workflow_dispatch'
@@ -129,6 +132,9 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+      - name: Docker build (no push)
+        run: docker build -t frontend:ci .
 
   demo-app:
     needs: changes
@@ -150,6 +156,9 @@ jobs:
 
       - name: Test
         run: python -m pytest -q
+
+      - name: Docker build (no push)
+        run: docker build -t demo-app:ci .
 
   # branch protection에서 이 job 하나만 required로 걸면 됨
   ci-result:
