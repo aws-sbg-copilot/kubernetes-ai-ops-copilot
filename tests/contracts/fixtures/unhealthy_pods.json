@@ -1,0 +1,57 @@
+{
+  "name": "unhealthy_pods",
+  "http_status": 200,
+  "request": {
+    "question": "현재 비정상이거나 준비되지 않은 컨테이너가 있는 Pod를 찾아줘.",
+    "namespace": "demo"
+  },
+  "response": {
+    "status": "answered",
+    "answer": "현재 비정상이거나 준비되지 않은 컨테이너가 있는 Pod는 없습니다. 확인된 Pod 'test-app-69f488dfb6-zjl6n'의 상태는 'Running'이며, 컨테이너 'test-app'은 준비 상태(ready: true)입니다. 그러나 해당 컨테이너의 재시작 횟수는 1이었습니다.",
+    "evidence": [
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.name",
+        "value": "test-app-69f488dfb6-zjl6n"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.phase",
+        "value": "Running"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.ownerReferences[0].kind",
+        "value": "ReplicaSet"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.ownerReferences[0].name",
+        "value": "test-app-69f488dfb6"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].ready",
+        "value": true
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].restartCount",
+        "value": 1
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool": "list_pods",
+        "status": "success"
+      }
+    ],
+    "trace_id": "ec678adb-3d55-4806-ae74-d5cd35f230c5"
+  }
+}

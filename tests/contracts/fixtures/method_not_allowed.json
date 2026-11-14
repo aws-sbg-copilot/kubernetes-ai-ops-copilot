@@ -1,0 +1,22 @@
+{
+  "name": "method_not_allowed",
+  "http_status": 405,
+  "request": null,
+  "request_meta": {
+    "method": "GET",
+    "path": "/api/chat",
+    "content_type": "application/json",
+    "raw_body": ""
+  },
+  "response": {
+    "status": "error",
+    "answer": "지원하지 않는 HTTP 메서드입니다.",
+    "evidence": [],
+    "tool_calls": [],
+    "trace_id": "68d2f444-938e-40b9-b4fb-39d47c39fc41",
+    "error": {
+      "code": "METHOD_NOT_ALLOWED",
+      "message": "지원하지 않는 HTTP 메서드입니다."
+    }
+  }
+}

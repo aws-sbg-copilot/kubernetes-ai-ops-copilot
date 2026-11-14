@@ -1,0 +1,20 @@
+{
+  "name": "warning_events",
+  "http_status": 200,
+  "request": {
+    "question": "최근 Warning Event를 확인하고 어떤 리소스에 문제가 있는지 알려줘.",
+    "namespace": "demo"
+  },
+  "response": {
+    "status": "insufficient_evidence",
+    "answer": "진단을 뒷받침하는 관측 근거가 부족합니다. 대상 리소스의 상태를 추가로 조회해 주세요.",
+    "evidence": [],
+    "tool_calls": [
+      {
+        "tool": "list_events",
+        "status": "success"
+      }
+    ],
+    "trace_id": "49f461c8-09b2-406c-bb5d-5601593e8d90"
+  }
+}   

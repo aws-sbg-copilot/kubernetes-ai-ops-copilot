@@ -1,0 +1,145 @@
+{
+  "name": "oomkilled_diagnosis",
+  "http_status": 200,
+  "request": {
+    "question": "OOMKilled로 종료된 컨테이너가 있는지 확인하고, 직접 근거와 다음 확인 사항을 알려줘.",
+    "namespace": "demo"
+  },
+  "response": {
+    "status": "insufficient_evidence",
+    "answer": "직전 종료 원인을 확정할 직접 근거가 부족합니다. get_pod로 컨테이너의 직전 종료 상태를 확인해 주세요.",
+    "evidence": [
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.name",
+        "value": "test-app-69f488dfb6-zjl6n"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.phase",
+        "value": "Running"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.ownerReferences[0].kind",
+        "value": "ReplicaSet"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.ownerReferences[0].name",
+        "value": "test-app-69f488dfb6"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].ready",
+        "value": true
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].restartCount",
+        "value": 1
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.name",
+        "value": "test-app-69f488dfb6-zjl6n"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.phase",
+        "value": "Running"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "spec.nodeName",
+        "value": "minikube"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.ownerReferences[0].kind",
+        "value": "ReplicaSet"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.ownerReferences[0].name",
+        "value": "test-app-69f488dfb6"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].ready",
+        "value": true
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].restartCount",
+        "value": 1
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].lastState.terminated.reason",
+        "value": "Unknown"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].lastState.terminated.exitCode",
+        "value": 255
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].lastState.terminated.finishedAt",
+        "value": "2026-11-14T12:49:54Z"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "spec.containers[test-app].resources.requests.cpu",
+        "value": "10m"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "spec.containers[test-app].resources.limits.cpu",
+        "value": "100m"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "spec.containers[test-app].resources.requests.memory",
+        "value": "16Mi"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "spec.containers[test-app].resources.limits.memory",
+        "value": "64Mi"
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool": "list_pods",
+        "status": "success"
+      },
+      {
+        "tool": "get_pod",
+        "status": "success"
+      }
+    ],
+    "trace_id": "eda64847-d0cf-4d78-94fd-60faa6607c8b"
+  }
+}

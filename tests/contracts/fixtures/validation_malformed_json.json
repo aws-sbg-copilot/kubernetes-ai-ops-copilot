@@ -1,0 +1,22 @@
+{
+  "name": "validation_malformed_json",
+  "http_status": 422,
+  "request": null,
+  "request_meta": {
+    "method": "POST",
+    "path": "/api/chat",
+    "content_type": "application/json",
+    "raw_body": "{\"question\":"
+  },
+  "response": {
+    "status": "error",
+    "answer": "요청 데이터 형식이 올바르지 않습니다.",
+    "evidence": [],
+    "tool_calls": [],
+    "trace_id": "fc34c563-ca2c-4119-8956-34475197cd13",
+    "error": {
+      "code": "VALIDATION_ERROR",
+      "message": "요청 데이터 형식이 올바르지 않습니다."
+    }
+  }
+}

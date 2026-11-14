@@ -1,0 +1,20 @@
+{
+  "name": "recent_container_logs",
+  "http_status": 200,
+  "request": {
+    "question": "test-app-69f488dfb6-zjl6n Pod의 최근 로그에서 장애 원인 단서를 찾아줘.",
+    "namespace": "demo"
+  },
+  "response": {
+    "status": "insufficient_evidence",
+    "answer": "test-app-69f488dfb6-zjl6n Pod의 최근 로그를 확인한 결과, 'Synthetic test application is running'이라는 메시지가 반복적으로 나타났습니다. 그러나 이 로그만으로는 장애 원인에 대한 단서를 찾을 수 없습니다. 로그의 내용이 정상적인 정보로 보이며, 특별한 오류 메시지나 경고가 포함되어 있지 않습니다. 장애 발생 시점과 관련된 다른 정보가 필요할 수 있습니다. 예를 들어, 이전 로그를 확인하거나, 해당 Pod의 상태를 더 조사해 볼 필요가 있습니다.",
+    "evidence": [],
+    "tool_calls": [
+      {
+        "tool": "get_pod_logs",
+        "status": "success"
+      }
+    ],
+    "trace_id": "4e02fe6f-14f6-4517-9127-0254810fc0c0"
+  }
+}

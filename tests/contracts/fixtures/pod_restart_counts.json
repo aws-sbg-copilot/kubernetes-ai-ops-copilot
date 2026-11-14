@@ -1,0 +1,57 @@
+{
+  "name": "pod_restart_counts",
+  "http_status": 200,
+  "request": {
+    "question": "재시작한 컨테이너가 있는 Pod를 찾아서 재시작 횟수를 알려줘.",
+    "namespace": "demo"
+  },
+  "response": {
+    "status": "answered",
+    "answer": "namespace 'demo'에서 재시작한 컨테이너가 있는 Pod는 'test-app-69f488dfb6-zjl6n'이며, 해당 컨테이너의 재시작 횟수는 1입니다.",
+    "evidence": [
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.name",
+        "value": "test-app-69f488dfb6-zjl6n"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.phase",
+        "value": "Running"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.ownerReferences[0].kind",
+        "value": "ReplicaSet"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.ownerReferences[0].name",
+        "value": "test-app-69f488dfb6"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].ready",
+        "value": true
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].restartCount",
+        "value": 1
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool": "list_pods",
+        "status": "success"
+      }
+    ],
+    "trace_id": "f8d1e812-7ecd-42d9-983e-c2fd5c6e3bea"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "validation_missing_namespace",
+  "http_status": 422,
+  "request": {
+    "question": "현재 Pod 목록을 알려줘."
+  },
+  "request_meta": {
+    "method": "POST",
+    "path": "/api/chat",
+    "content_type": "application/json",
+    "raw_body": "{\"question\":\"현재 Pod 목록을 알려줘.\"}"
+  },
+  "response": {
+    "status": "error",
+    "answer": "요청 데이터 형식이 올바르지 않습니다.",
+    "evidence": [],
+    "tool_calls": [],
+    "trace_id": "c399ac2d-0ced-4ac0-b867-9d24469934b7",
+    "error": {
+      "code": "VALIDATION_ERROR",
+      "message": "요청 데이터 형식이 올바르지 않습니다."
+    }
+  }
+}

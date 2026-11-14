@@ -1,0 +1,105 @@
+{
+  "name": "pod_restart_diagnosis",
+  "http_status": 200,
+  "request": {
+    "question": "test-app-69f488dfb6-zjl6n Pod가 왜 재시작했는지 직전 컨테이너 종료 상태를 확인해줘.",
+    "namespace": "demo"
+  },
+  "response": {
+    "status": "answered",
+    "answer": "Pod 'test-app-69f488dfb6-zjl6n'은 재시작된 지점에서 'Running' 상태에 있으며, 직전 종료 상태의 이유는 'Unknown'으로 확인되었습니다. 마지막 종료 시의 exit code는 255입니다. 이는 보통 애플리케이션이 비정상 종료되었음을 나타내며, 다양한 원인이 있을 수 있습니다. 추가적인 확인으로는 Pod의 로그를 조회하여 해당 시점에 어떤 오류나 예외가 발생했는지 확인해야 할 것입니다.",
+    "evidence": [
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.name",
+        "value": "test-app-69f488dfb6-zjl6n"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.phase",
+        "value": "Running"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "spec.nodeName",
+        "value": "minikube"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.ownerReferences[0].kind",
+        "value": "ReplicaSet"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.ownerReferences[0].name",
+        "value": "test-app-69f488dfb6"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].ready",
+        "value": true
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].restartCount",
+        "value": 1
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].lastState.terminated.reason",
+        "value": "Unknown"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].lastState.terminated.exitCode",
+        "value": 255
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].lastState.terminated.finishedAt",
+        "value": "2026-11-14T12:49:54Z"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "spec.containers[test-app].resources.requests.cpu",
+        "value": "10m"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "spec.containers[test-app].resources.limits.cpu",
+        "value": "100m"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "spec.containers[test-app].resources.requests.memory",
+        "value": "16Mi"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "spec.containers[test-app].resources.limits.memory",
+        "value": "64Mi"
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool": "get_pod",
+        "status": "success"
+      }
+    ],
+    "trace_id": "8d5b1da7-11a4-40b6-9714-fdc7f1915306"
+  }
+}
