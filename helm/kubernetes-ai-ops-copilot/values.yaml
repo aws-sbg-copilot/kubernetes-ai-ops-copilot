@@ -13,3 +13,36 @@ mcp:
     repository: copilot-mcp
     tag: dev
     pullPolicy: IfNotPresent
+# 진단 대상 데모 앱 (CELLVERSE). targetNamespace에 game / web 두 Deployment로 배포
+demo:
+  # game·web 모두 같은 이미지 사용 (web은 실행 명령만 덮어씀)
+  image:
+    repository: copilot-demo
+    tag: dev
+    pullPolicy: IfNotPresent
+  # 게임 상태가 프로세스 메모리에 있으므로 game Replica는 템플릿에서 1로 고정
+  game:
+    maxPlayers: 32
+    # memory limit은 이후 OOMKilled 재현 시나리오의 기준값
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 500m
+        memory: 128Mi
+  web:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        cpu: 100m
+        memory: 64Mi
+  # 로컬 PC에서 kubectl port-forward로 접속할 포트.
+  # 브라우저는 web(화면)을 받은 뒤 gamePort로 WebSocket을 직접 연결하므로
+  # 아래 두 값으로 게임 서버의 허용 Origin과 web의 --game-port를 함께 맞춘다.
+  # frontend(8080), kubernetes-mcp(8000) port-forward와 겹치지 않도록 8090/8091 사용.
+  access:
+    webPort: 8090
+    gamePort: 8091

@@ -1,0 +1,54 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-game
+  namespace: {{ .Values.targetNamespace }}
+  labels:
+    app.kubernetes.io/name: demo-game
+    app.kubernetes.io/part-of: {{ .Chart.Name }}
+spec:
+  # 게임 상태가 프로세스 메모리에 있음. 2개 이상이면 서로 다른 맵이 되므로 1로 고정
+  replicas: 1
+  # 교체 시 새 Pod와 옛 Pod가 동시에 떠 맵이 갈라지지 않도록 Recreate
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: demo-game
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: demo-game
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: demo-game
+          image: "{{ .Values.demo.image.repository }}:{{ .Values.demo.image.tag }}"
+          imagePullPolicy: {{ .Values.demo.image.pullPolicy }}
+          # 이미지 기본 CMD(uvicorn cellverse.server:app, 8000) 그대로 사용
+          ports:
+            - containerPort: 8000
+          env:
+            # 브라우저가 port-forward한 web 주소에서 접속하므로 그 Origin만 허용
+            - name: CELLVERSE_ALLOWED_ORIGINS
+              value: "http://localhost:{{ .Values.demo.access.webPort }},http://127.0.0.1:{{ .Values.demo.access.webPort }}"
+            - name: CELLVERSE_MAX_PLAYERS
+              value: {{ .Values.demo.game.maxPlayers | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            {{- toYaml .Values.demo.game.resources | nindent 12 }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 20

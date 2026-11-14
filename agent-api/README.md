@@ -48,10 +48,10 @@ settings = load_settings()  # 프로세스 환경변수 사용, LLM_MODEL 필수
 ### Docker로 실행
 
 ```bash
-docker build -t agent-api:dev .
+docker build -t copilot-agent:dev .
 docker run --rm --name agent-api -p 8001:8001 \
   -e LLM_MODEL=synthetic-model -e TARGET_NAMESPACE=demo \
-  agent-api:dev
+  copilot-agent:dev
 curl localhost:8001/healthz   # {"status":"ok"}
 ```
 

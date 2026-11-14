@@ -9,3 +9,9 @@ mcp:
     repository: copilot-mcp
     tag: dev
     pullPolicy: IfNotPresent   # minikube image load로 넣은 이미지를 쓰기 위해 필수
+
+demo:
+  image:
+    repository: copilot-demo
+    tag: dev
+    pullPolicy: IfNotPresent   # minikube image load로 넣은 이미지를 쓰기 위해 필수

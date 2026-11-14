@@ -430,6 +430,38 @@ kubectl auth can-i delete pods -n demo --as=$SA        # no
 
 **주의:** 이미지 태그가 `dev`로 고정되어 있으므로, 코드 수정 후 이미지를 다시 로드해도 실행 중인 Pod는 자동으로 교체되지 않습니다. `kubectl rollout restart deployment/kubernetes-mcp -n copilot-system`으로 재시작합니다.
 
+### 10-2. Demo App(CELLVERSE) 배포 확인
+
+Demo App은 진단 대상이므로 `targetNamespace`(`demo`)에 배포됩니다. 이미지 하나(`copilot-demo`)로 게임 서버와 정적 서버를 각각 띄웁니다.
+
+| 리소스 | 이름 | Namespace | 비고 |
+|---|---|---|---|
+| Deployment / Service | `demo-game` | `demo` | 게임 서버 8000 (WebSocket `/ws`, probe `/healthz`). Replica 1 고정, 교체 전략 `Recreate` |
+| Deployment / Service | `demo-web` | `demo` | 정적 서버 8080 (`python -m cellverse.web`로 실행 명령만 덮어씀) |
+
+게임 상태가 프로세스 메모리에 있으므로 `demo-game`은 Replica를 늘리지 않습니다. 늘리면 Pod마다 서로 다른 맵이 됩니다.
+
+**접속 방식:** 브라우저는 `demo-web`에서 화면을 받은 뒤 `demo-game`에 WebSocket으로 **직접** 연결합니다. 따라서 port-forward를 두 개 띄웁니다. Frontend(8080)·MCP(8000) port-forward와 겹치지 않도록 로컬 포트 8090/8091을 사용합니다.
+
+```bash
+# 1. 이미지 빌드 및 로드
+docker build -t copilot-demo:dev demo-app/
+minikube image load copilot-demo:dev
+
+# 2. 상태 확인 (demo-game, demo-web 모두 READY 1/1)
+kubectl get pods,svc -n demo
+
+# 3. 접속 (터미널 두 개에서 각각 유지)
+kubectl port-forward -n demo svc/demo-web 8090:8080
+kubectl port-forward -n demo svc/demo-game 8091:8000
+
+# 4. 브라우저에서 http://localhost:8090 접속 → 닉네임 입력 후 PLAY
+```
+
+로컬 포트는 `values.yaml`의 `demo.access.webPort` / `demo.access.gamePort`로 정합니다. 이 두 값으로 게임 서버의 허용 Origin(`CELLVERSE_ALLOWED_ORIGINS`)과 정적 서버의 `--game-port`가 함께 맞춰지므로, **포트를 바꾸면 port-forward 명령의 로컬 포트도 같은 값으로 바꿔야 합니다.** 값이 어긋나면 WebSocket이 `1008 Origin not allowed`로 끊기거나 연결 자체가 실패합니다.
+
+리소스 limit(`demo.game.resources`)은 이후 OOMKilled 재현 시나리오의 기준값으로 사용합니다.
+
 ### 11. 웹 UI 접속
 
 Frontend Service가 준비되어 있다면 `kubectl port-forward`로 접근합니다.

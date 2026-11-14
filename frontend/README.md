@@ -40,13 +40,13 @@ CI 권장 순서: `npm ci` → `npm run lint` → `npm test` → `npm run build`
 node로 빌드한 정적 파일을 nginx로 서빙하고, `/api` 요청은 `agent-api:8001`로 경로 그대로 프록시한다 (`nginx.conf`).
 
 ```bash
-docker build -t frontend:dev .
+docker build -t copilot-frontend:dev .
 docker network create kubot-net
 
 # agent-api를 먼저 같은 네트워크에 띄워야 한다 (nginx가 시작할 때 agent-api 주소를 찾음)
 docker run --rm --name agent-api --network kubot-net \
-  -e LLM_MODEL=synthetic-model -e TARGET_NAMESPACE=demo agent-api:dev
-docker run --rm --name frontend --network kubot-net -p 8080:8080 frontend:dev
+  -e LLM_MODEL=synthetic-model -e TARGET_NAMESPACE=demo copilot-agent:dev
+docker run --rm --name frontend --network kubot-net -p 8080:8080 copilot-frontend:dev
 
 curl localhost:8080/api/config   # agent-api 응답이 오면 프록시 정상
 ```
