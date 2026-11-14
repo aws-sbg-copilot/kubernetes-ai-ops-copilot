@@ -102,6 +102,24 @@ deactivate
 
 정적 서버는 표준 라이브러리 기반 **로컬 개발용**입니다. 공개 배포의 웹 서버·TLS·프록시는 이후 DevOps 연동에서 준비합니다.
 
+## Docker로 실행
+
+이미지 1개로 게임 서버와 정적 서버를 모두 실행한다 (실행 명령만 다름).
+
+```bash
+docker build -t demo-app:dev .
+
+# 터미널 1: 게임 서버 (기본 CMD, 8000)
+docker run --rm --name demo-game -p 8000:8000 demo-app:dev
+
+# 터미널 2: 정적 서버 (명령 덮어쓰기, 8080)
+docker run --rm --name demo-web -p 8080:8080 demo-app:dev \
+  python -m cellverse.web --host 0.0.0.0
+```
+
+- 정적 서버는 `--host 0.0.0.0`이 없으면 컨테이너 밖에서 접속할 수 없다 (기본값 `127.0.0.1`)
+- non-root(UID 10001)로 실행
+
 ## 구조와 설계
 
 ```text

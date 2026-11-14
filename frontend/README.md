@@ -35,6 +35,25 @@ CI 권장 순서: `npm ci` → `npm run lint` → `npm test` → `npm run build`
 
 - `tests/viteProxy.test.ts`가 실제 `vite.config.ts`로 dev 서버를 띄워 경로 보존을 검증합니다.
 
+## Docker로 실행
+
+node로 빌드한 정적 파일을 nginx로 서빙하고, `/api` 요청은 `agent-api:8001`로 경로 그대로 프록시한다 (`nginx.conf`).
+
+```bash
+docker build -t frontend:dev .
+docker network create kubot-net
+
+# agent-api를 먼저 같은 네트워크에 띄워야 한다 (nginx가 시작할 때 agent-api 주소를 찾음)
+docker run --rm --name agent-api --network kubot-net \
+  -e LLM_MODEL=synthetic-model -e TARGET_NAMESPACE=demo agent-api:dev
+docker run --rm --name frontend --network kubot-net -p 8080:8080 frontend:dev
+
+curl localhost:8080/api/config   # agent-api 응답이 오면 프록시 정상
+```
+
+- `nginxinc/nginx-unprivileged` 기반, UID 10001로 실행 (gid 0은 이미지 설계상 정상)
+- 로컬 개발(vite) 프록시 기본값은 `localhost:8000`, 컨테이너 환경은 `agent-api:8001`
+
 ## 테스트 구성
 
 - 환경: jsdom, setup: `src/test/setup.ts` (`@testing-library/jest-dom` matcher 등록)
