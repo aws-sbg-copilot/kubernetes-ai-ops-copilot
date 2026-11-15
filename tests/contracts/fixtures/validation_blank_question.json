@@ -1,0 +1,19 @@
+{
+  "name": "validation_blank_question",
+  "http_status": 422,
+  "request": {
+    "question": " ",
+    "namespace": "demo"
+  },
+  "response": {
+    "status": "error",
+    "answer": "요청 데이터 형식이 올바르지 않습니다.",
+    "evidence": [],
+    "tool_calls": [],
+    "trace_id": "c97128b5-cd12-41de-a871-ca762750106d",
+    "error": {
+      "code": "VALIDATION_ERROR",
+      "message": "요청 데이터 형식이 올바르지 않습니다."
+    }
+  }
+}

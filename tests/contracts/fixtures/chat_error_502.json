@@ -1,5 +1,5 @@
 {
-  "name": "restart_cause_unknown",
+  "name": "chat_error_502",
   "http_status": 502,
   "request": {
     "question": "현재 Pod 목록과 상태를 알려줘.",
