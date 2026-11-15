@@ -1,0 +1,19 @@
+{
+  "name": "chat_error_503",
+  "http_status": 503,
+  "request": {
+    "question": "backend-abc123 Pod가 왜 재시작돼?",
+    "namespace": "demo"
+  },
+  "response": {
+    "trace_id": "be089b70-dc12-4f07-87af-cefa24488ab9",
+    "status": "error",
+    "answer": "Kubernetes 조회 서비스를 사용할 수 없습니다.",
+    "evidence": [],
+    "tool_calls": [],
+    "error": {
+      "code": "MCP_UNAVAILABLE",
+      "message": "Kubernetes 조회 서비스를 사용할 수 없습니다."
+    }
+  }
+}

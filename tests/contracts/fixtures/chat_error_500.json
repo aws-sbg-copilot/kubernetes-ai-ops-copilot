@@ -1,0 +1,19 @@
+{
+  "name": "chat_error_500",
+  "http_status": 500,
+  "request": {
+    "question": "backend-abc123 Pod가 왜 재시작돼?",
+    "namespace": "demo"
+  },
+  "response": {
+    "trace_id": "b99a2bf0-93f1-4a27-86b7-f28b5a570500",
+    "status": "error",
+    "answer": "분석 요청을 처리하지 못했습니다.",
+    "evidence": [],
+    "tool_calls": [],
+    "error": {
+      "code": "INTERNAL_ERROR",
+      "message": "분석 요청을 처리하지 못했습니다."
+    }
+  }
+}
