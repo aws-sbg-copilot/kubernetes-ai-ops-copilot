@@ -22,6 +22,8 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 from .core import KubernetesTools
+from mcp.server.transport_security import TransportSecuritySettings
+
 
 
 def _schema(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
@@ -90,8 +92,36 @@ async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) ->
     return _result(payload)
 
 
-server = Server("Kubernetes AI Ops Copilot",on_list_tools=list_tools,on_call_tool=call_tool)
-app = server.streamable_http_app()
+server = Server(
+    "Kubernetes AI Ops Copilot",
+    on_list_tools=list_tools,
+    on_call_tool=call_tool,
+)
+
+transport_security = TransportSecuritySettings(
+    enable_dns_rebinding_protection=True,
+    allowed_hosts=[
+        # Local development and port forwarding
+        "127.0.0.1:*",
+        "localhost:*",
+        "[::1]:*",
+
+        # Kubernetes internal Service DNS
+        "kubernetes-mcp:8000",
+        "kubernetes-mcp.copilot-system:8000",
+        "kubernetes-mcp.copilot-system.svc:8000",
+        "kubernetes-mcp.copilot-system.svc.cluster.local:8000",
+    ],
+    allowed_origins=[
+        "http://127.0.0.1:*",
+        "http://localhost:*",
+        "http://[::1]:*",
+    ],
+)
+
+app = server.streamable_http_app(
+    transport_security=transport_security,
+)
 
 
 async def health(request: Request) -> PlainTextResponse:
