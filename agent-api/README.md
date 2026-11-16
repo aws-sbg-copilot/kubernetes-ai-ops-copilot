@@ -4,7 +4,7 @@
 
 ## 현재 상태
 
-현재는 **HTTP API 기반 구현 단계**입니다. Python 3.12 패키지·설정 로더, FastAPI 시작 시 설정 검증, `/healthz`, `/api/config`와 `/api/chat`, 설정·API 계약 테스트를 구현했습니다. 실제 Agent Loop, 외부 Client 및 Dockerfile은 미구현입니다.
+현재는 **HTTP API 기반 구현 단계**입니다. Python 3.12 패키지·설정 로더, FastAPI 시작 시 설정 검증, `/healthz`, `/api/config`와 `/api/chat`, 설정·API 계약 테스트를 구현했습니다. Dockerfile은 있으며 실제 Agent Loop와 외부 Client는 미구현입니다.
 
 `/api/chat`의 입력 검증과 Orchestrator 위임 경계는 동작합니다. 기본 Orchestrator는 미구현 상태로 `InternalError(operation="orchestrator_not_configured")`를 발생시키며, HTTP에서는 공통 **500 / INTERNAL_ERROR** 응답이 됩니다. 정상·근거 부족 응답은 테스트에서 합성 Mock으로 검증합니다. 실제 LLM/MCP Client 의존성은 해당 구현 단계에서 SDK 호환성을 확인해 추가합니다.
 
@@ -29,7 +29,7 @@ uv build
 `agent-api/`에서 실행합니다. 아래 모델명은 API 기반 확인용 합성 값이며 실제 LLM 호출에 사용하지 않습니다. MCP의 로컬 8000 포트와 충돌하지 않도록 Agent는 8001을 사용합니다.
 
 ```bash
-LLM_MODEL=synthetic-model TARGET_NAMESPACE=demo uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8001
+LLM_MODEL=synthetic-model TARGET_NAMESPACE=container-1 uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8001
 ```
 
 다른 터미널에서 `curl http://127.0.0.1:8001/healthz`로 `{"status":"ok"}`를 확인할 수 있습니다. Frontend의 `/api` 프록시 대상은 `http://127.0.0.1:8001`로 설정합니다. 이 변경에는 Frontend 프록시 설정 수정이 포함되지 않습니다.
@@ -50,7 +50,7 @@ settings = load_settings()  # 프로세스 환경변수 사용, LLM_MODEL 필수
 ```bash
 docker build -t agent-api:dev .
 docker run --rm --name agent-api -p 8001:8001 \
-  -e LLM_MODEL=synthetic-model -e TARGET_NAMESPACE=demo \
+  -e LLM_MODEL=synthetic-model -e TARGET_NAMESPACE=container-1 \
   agent-api:dev
 curl localhost:8001/healthz   # {"status":"ok"}
 ```
@@ -63,15 +63,15 @@ curl localhost:8001/healthz   # {"status":"ok"}
 
 | 문서 | 용도 |
 | --- | --- |
-| [루트 개발 지침](../AGENTS.md), [Agent 개발 지침](AGENTS.md) | 프로젝트 범위, 안전 규칙, 개발 방식 |
+| [루트 개발 지침](../AGENTS.md), Agent 개발 지침 (`AGENTS.md`, 작성 예정) | 프로젝트 범위, 안전 규칙, 개발 방식 |
 | [공유 계약](../docs/contracts.md) | Frontend ↔ Agent 및 Agent ↔ MCP 데이터 계약의 기준 |
 | [전체 아키텍처](../docs/architecture.md) | 시스템 흐름, 배포, Namespace 및 RBAC 경계 |
-| [Agent 아키텍처](docs/architecture.md) | 내부 모듈 책임과 의존성 |
-| [API](docs/api.md) | 입력 검증 및 응답 직렬화 |
-| [AI Agent](docs/ai-agent.md) | 실행 루프, LLM 연동, 호출·시간 제한 |
-| [MCP Client](docs/mcp-clients.md) | Tool 발견·호출, 결과 검증, 오류 처리 |
-| [Tool Adapter](docs/tool-adaptor.md) | MCP Tool과 LLM Function Tool 간 변환 |
-| [테스트 문서](docs/test.md) | 설정 테스트 실행 및 검증 범위 |
+| Agent 아키텍처 (`docs/architecture.md`, 작성 예정) | 내부 모듈 책임과 의존성 |
+| API (`docs/api.md`, 작성 예정) | 입력 검증 및 응답 직렬화 |
+| AI Agent (`docs/ai-agent.md`, 작성 예정) | 실행 루프, LLM 연동, 호출·시간 제한 |
+| MCP Client (`docs/mcp-clients.md`, 작성 예정) | Tool 발견·호출, 결과 검증, 오류 처리 |
+| Tool Adapter (`docs/tool-adaptor.md`, 작성 예정) | MCP Tool과 LLM Function Tool 간 변환 |
+| 테스트 문서 (`docs/test.md`, 작성 예정) | 설정 테스트 실행 및 검증 범위 |
 
 하위 설계 문서의 예시와 공유 계약이 다르면 **공유 계약을 기준으로 구현**합니다. 현재 개발 전에 정리할 차이는 다음과 같습니다.
 
@@ -195,7 +195,7 @@ MVP는 요청 완료 후 JSON을 반환하며, 실시간 스트리밍·WebSocket
 
 ## 설정 계획과 실행 한도
 
-`core/config.py`의 `Settings`가 다음 값을 로드하고 검증합니다. 기준은 [루트 환경변수 예시](../.env.example)와 [Agent 설계](docs/ai-agent.md)입니다.
+`core/config.py`의 `Settings`가 다음 값을 로드하고 검증합니다. 기준은 [루트 환경변수 예시](../.env.example)와 Agent 설계 (`docs/ai-agent.md`, 작성 예정)입니다.
 
 | 환경변수 | 값 또는 초기 기준 |
 | --- | --- |
@@ -240,3 +240,11 @@ MVP는 요청 완료 후 JSON을 반환하며, 실시간 스트리밍·WebSocket
 - 공유 계약 변경은 루트 `docs/contracts.md` → fixture/Mock → 관련 구현·테스트를 함께 갱신하고 Frontend/MCP 담당자의 리뷰를 요청합니다.
 
 완료 보고에는 변경 파일, 실제 검증 결과, 연동 영향, 남은 작업과 작업 브랜치를 기록합니다.
+
+## 동아리 배포 인수인계 (후속 구현)
+
+[공유 배포 기준](../docs/deployment.md)을 따릅니다. `container-1` 안에서 Service 8000 → 컨테이너 8001로 연결하고, 내부 `/api/config`, `/api/chat`, `/healthz`는 유지합니다. Nginx가 외부 `/container-1` prefix를 처리합니다. 공개 ALB의 AI API는 차단하고 비공개 port-forward로 진단합니다.
+
+`MCP_SERVER_URL=http://kubernetes-mcp:8000/mcp`를 주입하고 `TARGET_NAMESPACE`는 MCP/RBAC와 일치시킵니다. 키는 `copilot-llm` Secret의 `OPENAI_API_KEY`만 secretKeyRef로 주입하는 설계이며 실제 키·권한·외부 LLM 연결은 별도 확인합니다.
+
+동시 분석 1개와 초과 429는 추가 구현 대상입니다. code/body/fixture를 공유 계약과 함께 확정해야 하며, 현재 9종 공통 오류가 이미 429를 지원한다고 가정하지 않습니다.

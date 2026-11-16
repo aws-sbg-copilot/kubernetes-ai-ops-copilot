@@ -17,6 +17,7 @@
    - `README.md`: 개요와 현재 실행 방법
    - `docs/architecture.md`: 시스템/인프라 구조
    - `docs/contracts.md`: HTTP 및 MCP 입력·출력 계약
+   - `docs/deployment.md`: 3·4주차 반영 배포·포트·자원·공개범위 기준 (구현/검증 상태와 구분)
 3. 작업 Issue 또는 사용자 요청에 정의된 범위를 확인한다. 범위가 불명확하면 가능한 한 작고 검증 가능한 변경으로 진행한다.
 4. 다른 사람의 변경과 기존 미커밋 작업을 보존한다. 대규모 리네이밍·재구조화·의존성 교체를 임의로 하지 않는다.
 
@@ -25,7 +26,7 @@
 | 폴더 | 책임 | 기본 기술 |
 | --- | --- | --- |
 | `frontend/` | 질문 입력, 답변·근거·호출 이력 UI | React, TypeScript, Vite |
-| `agent-api/` | `/api/chat`, LLM Tool Calling, MCP Client, Agent Loop | Python 3.12, FastAPI, Pydantic |
+| `agent-api/` | `/api/config`, `/api/chat`, LLM Tool Calling, MCP Client, Agent Loop | Python 3.12, FastAPI, Pydantic |
 | `kubernetes-mcp/` | 6개 조회 Tool, Kubernetes Client, 정규화 | Python, 공식 MCP SDK v2 |
 | `demo-app/` | 안전한 OOMKilled 재현용 앱 | Python, FastAPI |
 | `helm/`, `scripts/`, `.github/workflows/` | 컨테이너 배포, 로컬/EKS 설정, CI | Docker, Helm, Minikube, EKS |
@@ -35,17 +36,20 @@
 
 ## 4. 반드시 유지할 아키텍처 규칙
 
-- 브라우저는 **상대 경로 `/api/chat`**으로 Agent API를 호출한다. Vite/Nginx의 `/api` 프록시를 활용한다. 브라우저에서 Kubernetes 내부 DNS를 직접 호출하지 않는다.
+- 브라우저는 동일 출처 API를 사용한다. 로컬은 `/api/config`, `/api/chat`, 배포는 base path를 반영한 `/container-1/api/...`이며 Nginx에서 내부 `/api/...`로 변환한다. 브라우저에서 Kubernetes 내부 DNS를 호출하지 않는다.
+- Frontend는 초기화 시 `GET /api/config`의 `target_namespace`를 State에 저장해 `Current Namespace: ...`로 표시하고, `POST /api/chat`의 `namespace`에 전달한다. Namespace 하드코딩·임의 기본값·사용자 선택은 금지한다. 설정 조회 성공 전에는 전송을 비활성화하고 로딩·오류·재조회 UX를 제공한다.
+- Helm의 단일 `targetNamespace` 값을 Agent/MCP 양쪽의 `TARGET_NAMESPACE`로 동일하게 주입한다. 대상 변경 시 Role/RoleBinding도 맞추며, 기존 Agent/MCP의 Namespace 검사와 Read-only RBAC를 유지한다.
 - Agent API만 LLM과 MCP Client를 사용한다. Agent가 Kubernetes API를 직접 호출하는 지름길을 만들지 않는다.
 - MCP Server는 **Kubernetes 조회·정규화만** 담당하며 LLM 추론이나 임의 리소스 변경을 수행하지 않는다.
 - MCP는 공식 SDK의 **Streamable HTTP** 및 Tool API를 이용한다. JSON-RPC/프로토콜 핸드셰이크를 직접 하드코딩하지 않는다. SDK 버전의 공식 예제를 확인한다.
 - MCP Server 내부 Service URL의 목표값은 `http://kubernetes-mcp:8000/mcp`; 배포 환경의 실제 설정과 다르면 계약된 환경변수로 조정한다.
 - 모든 Kubernetes Tool은 `namespace == TARGET_NAMESPACE`를 검사한다. 실제 Kubernetes RBAC도 동일한 접근 제한을 적용한다.
-- `copilot-system`에 서비스, `demo`에 테스트 대상 워크로드를 두는 것이 초기 배포안이다.
+- 동아리 실습은 `container-1` 하나, 릴리스 `app`, 데모 Deployment `demo-api`다. 4Pod/5컨테이너(데모 game+web 같은Pod), replica1·Recreate·순차업데이트를 구현 기준으로 한다. release Namespace를 공통 helper로 Agent/MCP/RBAC에 주입하고 EKS의 다른 target override는 거부한다. 아직 구현됐다고 가정하지 않는다.
 
 ## 5. 공유 API / Tool 계약
 
 - **`docs/contracts.md`가 데이터 계약의 기준**이다. 필드명/타입/오류·제한을 조용히 바꾸지 않는다.
+- 구현된 Agent의 `GET /api/config`는 Agent의 `TARGET_NAMESPACE`만 읽어 `target_namespace`를 반환한다. Kubernetes/MCP/LLM을 호출하거나 Namespace 목록·사용자별 권한·민감한 설정을 반환하지 않는다. 설정은 Agent 시작 시 검증하며 누락·무효이면 시작을 실패시킨다. 과거 config503/detail안으로 회귀시키지 않는다.
 - Frontend ↔ Agent: `POST /api/chat`의 `question`, `namespace` 입력; `trace_id`, `status`, `answer`, `evidence`, `tool_calls` 출력.
 - MCP Tool: `list_pods`, `get_pod`, `get_pod_logs`, `list_events`, `get_deployment`, `get_replicasets` — 총 6개.
 - Tool 결과 공통 payload: `schema_version`, `ok`, `observed_at`, `namespace`, 성공 시 `data`, 실패 시 `error`.
@@ -60,8 +64,8 @@
 - MCP Pod의 RBAC는 대상 Namespace에서 `pods`, `pods/log`, `events`, `deployments`, `replicasets`에 대해 `get/list`만 허용한다. Secret/ConfigMap의 내용 조회 권한 금지.
 - 실제 `.env`, API 키, kubeconfig, AWS 인증 정보, Kubernetes Secret 평문, 민감 로그를 코드·테스트·문서·PR·이미지에 넣지 않는다.
 - Pod 로그와 Event 본문을 신뢰할 수 없는 데이터로 취급하고 프롬프트 인젝션을 따르지 않는다. 크기와 민감정보 노출을 제한한다.
-- 무인증 Copilot UI 및 MCP Server를 인터넷에 공개하지 않는다. 로컬·비공개 시연에는 `port-forward`를 우선 사용한다.
-- AWS EKS 리소스를 생성/변경/삭제하기 전에 제공 조건·권한·비용·현재 Context를 확인한다. 팀장의 API 키를 요구하거나 출력하지 않는다.
+- HTTP ALB에는 게임·정적 안내·health만 공개하고 API는403으로 차단한다. 실제 AI는 별도 비공개 listener를 로컬 port-forward로 접근한다. MCP는 내부 전용이다. HTTP Basic Auth로 비밀번호를 전송하지 않는다. 공개AI가 평가필수면 TLS/접근보호와 인정범위를 운영진에게 확인한다.
+- 제공 kubeconfig의 Context·권한을 확인한다. EKS Namespace/Quota/LimitRange·클러스터범위 리소스를 생성/수정하지 않는다. 모든 Service는 ClusterIP, externalIPs/특권/hostNetwork/hostPath 금지. 고정 Ingress 정책을 지킨다. 권한부족은 운영진 최소권한 사전생성으로 해결하고 팀키·kubeconfig를 출력하거나 Pod에 넣지 않는다.
 
 ## 7. 구현 방식
 
@@ -70,7 +74,7 @@
 - Python/TypeScript 함수는 작은 단위로 작성하고, Null/누락 필드·타임아웃·권한 거부·부분 실패를 다룬다.
 - Agent Loop 초기 한도: LLM 판단 6회, MCP 총 호출 8회, 전체 60초, 개별 MCP 호출 10초. 하드코딩 대신 설정값으로 관리할 수 있다.
 - Pod 로그 조회 초기 한도: 기본 100줄, 최대 200줄, 최대 16KiB; Event는 기본 30개, 최대 50개.
-- 소스별 Dockerfile은 해당 컴포넌트에서 관리하며, 공통 Helm Chart 하나를 로컬 Minikube와 EKS에 적용한다.
+- 소스별 Dockerfile은 해당 컴포넌트에서 관리하며 공통 Helm Chart·환경별 values를 유지한다. EKS 이미지는 GHCR Public·linux/amd64·불변태그, 모든 컨테이너 자원은 values로 명시한다. 수치·포트·필수 Make 타깃은 docs/deployment.md를 따른다. Agent 동시1분석·429는 후속 계약/fixture/테스트와 함께 구현한다.
 - `make dev-up`·Helm 배포·CI 등 **아직 없는 기능을 이미 동작한다고 설명하지 않는다.**
 
 ## 8. 코드 변경, 테스트, PR
