@@ -1,0 +1,126 @@
+# 배포 기준 — Minikube / 동아리 EKS
+
+갱신일: 2026-11-17. 3·4주차 워크북과 팀의 후속 설계 결정을 반영한다.
+**채택한 구현 기준이며 배포 성공 보고서가 아니다.** 현재 Helm은 MCP 중심이고 전체 차트·Makefile·경로/접근 제어 구현은 남아 있다. 실제 적용값과 검증 결과를 별도로 기록한다.
+
+## 1. 이전 설계에서 변경한 것
+
+| 항목 | 초기안 | 현재 기준 |
+| --- | --- | --- |
+| Namespace | copilot-system + demo | 실습은 container-1 하나 |
+| 데모 Deployment | 예시 이름 | demo-api |
+| EKS 접속 | IAM·AWS CLI 전제 | 운영진 제공 팀 kubeconfig |
+| 이미지 | GHCR/ECR 선택 | 공개 GHCR, linux/amd64, 불변 새 태그 |
+| 외부 경로 | 루트 /api | /container-1 아래, Nginx에서 내부 경로로 변환 |
+| 노출 | port-forward 중심 | 공개 게임 + 비공개 AI 시연 |
+| quota | 제공 조건 미정 | 아래의 4주차 한도, EKS에서 수정 금지 |
+| 릴리스 | copilot 예시 | app 통일·동시 배포 금지 |
+
+## 2. 배치와 내부 포트
+
+Namespace는 `container-1`, Helm 릴리스는 `app`, 차트 경로는 `helm/kubernetes-ai-ops-copilot/`이다.
+
+| Deployment | 컨테이너 | Service → 컨테이너 포트 |
+| --- | --- | --- |
+| frontend | Nginx | 공개80→8080, 비공개8081→8081 |
+| agent-api | FastAPI Agent | 8000→8001 |
+| kubernetes-mcp | MCP Server | 8000→8000 |
+| demo-api | demo-game + demo-web | 데모 Service의8000→8000, 8080→8080 |
+
+기본 **4 Pod / 5컨테이너 / 4 ClusterIP Service**. 모든 replica는1, 게임·Agent·MCP worker는1을 기준으로 한다. DB·Redis·PVC·별도 gateway Pod를 추가하지 않는다. 데모 Service의 실제 이름은 차트와 Nginx에서 동일하게 맞춘다.
+
+데모의 두 컨테이너는 같은 이미지를 사용한다. 게임은 기본 CMD, 화면은 `python -m cellverse.web --host 0.0.0.0`으로 실행한다. 게임 상태는 프로세스 메모리이며 Pod/worker 간 공유되지 않는다. OOM으로 게임 컨테이너만 재시작하는 경우와 전체 Pod 교체를 구분한다.
+
+Helm `.Release.Namespace`를 공통 helper로 Agent/MCP의 `TARGET_NAMESPACE` 및 RBAC에 일관되게 주입한다. EKS에서 다른 대상 Namespace override는 렌더링 시 거부한다. Frontend는 이 값을 하드코딩하지 않고 `/api/config`에서 받는다.
+
+## 3. 외부 경로와 공개 범위
+
+ALB는 prefix를 제거하지 않는다. 하나의 Ingress가 `/container-1` Prefix를 frontend의 공개 Service80으로 전달하고, Nginx에서만 경로를 변환한다.
+
+| 브라우저 경로 | 처리 |
+| --- | --- |
+| /container-1/ | 정적 Copilot UI·게임 링크 |
+| /container-1/assets/... | Vite base를 반영한 자산 |
+| /container-1/game/ | 데모 웹 서버 / |
+| /container-1/game/game-config.json | 데모 웹 서버 /game-config.json |
+| /container-1/game/ws | 게임 서버 /ws |
+| /container-1/health | Nginx 자체200, ALB 상태 확인 |
+| /container-1/api/config | 공개8080에서는403, 비공개8081에서는Agent /api/config |
+| /container-1/api/chat | 공개8080에서는403, 비공개8081에서는Agent /api/chat |
+
+prefix 끝의 `/`가 없으면 canonical 경로로 redirect한다. API·WS·health를 SPA fallback과 분리한다. Vite `base=/container-1/`는 빌드 인자 `BASE_PATH`로 반영하며 컨테이너 env만으로 기존 번들이 바뀌지 않는다. 게임 자산/config는 game 경로 기준 상대 URL, WS는 현재 origin의 팀 경로를 사용한다. Nginx에 HTTP1.1·Upgrade/Connection·유휴 timeout을 설정한다. Origin 허용값은 경로 없는 scheme/host/port다.
+
+### 공개 HTTP와 유료 AI 분리
+
+현재 제공 ALB는 HTTP이므로 공개 listener에서 `/api/`를 우회 경로까지 포함해 차단한다. 공개 Copilot UI는 비공개 시연 안내·전송 비활성화, 게임과 health만 제공한다. 비밀번호를 HTTP Basic Auth나 URL 토큰으로 전송하지 않는다. Agent/MCP·진단 데이터를 공개하지 않는다.
+
+비공개8081은 Ingress에 연결하지 않고 로컬 전용 port-forward로만 접근한다. **다음은 해당 Service/listener 구현 후의 목표 명령이며 현재 동작 보장이 아니다.**
+
+```bash
+kubectl -n container-1 port-forward svc/frontend 18081:8081
+# http://127.0.0.1:18081/container-1/
+```
+
+`--address 0.0.0.0`은 사용하지 않는다. 외부 health200은 Agent/MCP/LLM 전체 정상의 증거가 아니다. 내부 프로브는 각 서비스의 `/healthz` 또는 MCP `/health`를 사용한다.
+
+**평가 절충:** ALB 게임 워크플로우와 비공개 AI E2E 증거를 분리한다. 운영진이 ALB 전체 AI 진단을 요구한다면 TLS·접근보호 제공을 해결해야 하며, 그전에는 공개 AI 전체 E2E 완료라고 하지 않는다.
+
+## 4. 자원·업데이트·OOM
+
+| 한도 | 3주차 원래 로컬 | 4주차 EKS / EKS 재현 로컬 |
+| --- | --- | --- |
+| CPU requests / limits | 300m / 600m | 300m / 1000m |
+| Memory requests / limits | 1Gi / 1Gi | 1Gi / 1280Mi |
+| Pod | 4 | 5 |
+| Service / PVC / 저장소 | 5 / 2 / 5Gi | 동일 |
+| 컨테이너 최대 CPU / Memory | 300m / 512Mi | 동일 |
+
+기본 requests는50m/128Mi, limits는200m/256Mi지만 **모든 컨테이너에 values 기반 값을 명시**한다. 초기 배분은 다음과 같고 실측 최적값이 아니다.
+
+| 컨테이너 | CPU request / limit | Memory request / limit |
+| --- | --- | --- |
+| frontend | 25m / 100m | 64Mi / 128Mi |
+| Agent | 75m / 250m | 128Mi / 384Mi |
+| MCP | 50m / 200m | 128Mi / 256Mi |
+| demo-game | 50m / 150m | 64Mi / 192Mi |
+| demo-web | 10m / 50m | 32Mi / 64Mi |
+| 합계 | 210m / 750m | 416Mi / 1024Mi |
+
+이 초기값은 옛 CPU600m 한도를 넘으므로 로컬도 4주차 EKS 재현 quota로 검사한다. Pod 하나의 여러 컨테이너를 모두 합산한다.
+
+Deployment는 replica1·`Recreate`를 채택하고 짧은 중단을 허용한다. 컴포넌트별 변경 단위를 나눠 순차 업데이트한다. 하나의 Helm 변경으로 여러 Deployment가 동시에 갱신될 수 있으므로 Recreate만으로 순차 처리가 보장되지 않는다. rollout·기존 Pod 종료·자원 사용량을 확인하며 강제삭제로 우회하지 않는다.
+
+데모 정상값: `CELLVERSE_PLAYER_MEMORY_MIB=0`, `CELLVERSE_MAX_PLAYERS=8`, `CELLVERSE_DEV_MODE=0`. OOM 실험 초기값은32Mi/접속자·게임limit192Mi·1~8명 단계 증가다. 종료 인원을 예측값으로 확정하지 않는다. 실제 `lastState.terminated.reason=OOMKilled`와 restartCount를 관측한다. 정상 서버부터 측정하고 시연 종료 후 실험off로 복구한다. 선택적으로 게임limit384Mi 비교 시 전체limit1216Mi이나 실제 설정으로 재계산한다. 자동 복구 기능을 추가하는 것이 아니다.
+
+## 5. 권한·Secret·환경 정책
+
+- EKS Namespace·ResourceQuota·LimitRange는 운영진 관리다. 차트에 Namespace/ClusterRole/ClusterRoleBinding/CRD/PV/StorageClass/IngressClass를 넣지 않는다. privileged/hostNetwork/hostPath 금지.
+- MCP SA는 `kubernetes-mcp-reader`, 같은 Namespace의 Role/Binding은 `pods`, `pods/log`, `events`, `deployments`, `replicasets`의 get/list만 허용한다. Secret/ConfigMap 내용·쓰기·watch 권한 미부여.
+- 다른 앱은 불필요한 토큰 자동 마운트를 끈다. 팀 배포 계정과 MCP SA 권한은 별개다.
+- `rbac.create`·`serviceAccount.create`와 기존 SA 참조를 지원한다. 실제 생성/bind/escalate 권한 부족 시 운영진에게 최소권한 리소스를 사전 생성받아 참조한다. 팀 kubeconfig를 MCP Pod에 넣어 우회하지 않는다. `--as` 검사도 impersonation 권한이 필요하다.
+- 기본 LLM Secret명은 `copilot-llm`, 키는 `OPENAI_API_KEY`. Agent에 필요한 키만 secretKeyRef로 주입하고 실제 비밀값은 Git·values·문서·이미지·캡처에 넣지 않는다.
+- Ingress class는alb, 고정 annotation은 group.name=sbg-demo / scheme=internet-facing / target-type=ip 및 팀 경로 healthcheck-path만. host/tls/defaultBackend 금지. Service는 ClusterIP, externalIPs 금지.
+- 팀 kubeconfig로 접속하며 AWS 계정·CLI를 기본 전제로 하지 않는다. 제공 문서의 클러스터명/버전/주소는 현재 환경을 직접 확인한 결과가 아니다. 실제권한·Outbound·ALB상태는 배포 전 확인한다.
+
+## 6. 이미지·자동화
+
+공통 차트와 `helm/values-local.yaml`·`helm/values-eks.yaml`을 유지한다. EKS는 GHCR Public·linux/amd64·불변 Git SHA 태그, 로컬은 build/load다. 기본 repository는 `ghcr.io/aws-sbg-copilot/kubot-{frontend,agent-api,kubernetes-mcp,demo-app}`이며 조직 push 권한 부족 시 허용된 공개 GHCR 계정으로 repository만 override한다. 이미지 공개 전 비밀값·로컬 자료 미포함을 확인한다.
+
+Makefile은 **구현할 계약**이다. build/load/lint/deploy/test/clean + push/ENV=eks deploy·test/rollback을 제공한다. local deploy만 quota를 적용하고 EKS는 건너뛴다. ENV는 values 선택이지 Context 전환이 아니다. make test의health smoke와 전체E2E는 별도다. CI의 자동 EKS 배포는 필수 범위가 아니다.
+
+EKS 릴리스는app, 배포는Infra 한명만 수행한다. 실제 Context/Namespace/release를 확인하고 clean은 자기 릴리스만 제거한다. 공유 클러스터·ALB·Namespace를 삭제하지 않는다.
+
+## 7. 검증·인수인계
+
+| 담당 | 반영 책임 |
+| --- | --- |
+| Frontend | config 초기화·base path·오류·공개전송차단·게임링크 |
+| Agent | 내부계약·포트·Loop·근거검증·동시1요청/429·Secret |
+| MCP | 도구6개·같은NS최소권한·in-cluster·거부테스트 |
+| Demo | demo-api·2서버 실행·경로/WS·정상/OOM 실험·증거 |
+| Infra | 전체차트·자원·Recreate·Nginx/Ingress·이미지·Makefile·배포증거 |
+
+3주차 제출: 차트 구조·Makefile·Minikube get all/quota/핵심데모 화면·EKS 유효values/리소스 검토.
+4주차 제출: values-eks·Makefile·EKS get all/ingress ADDRESS/quota/helm history(업데이트≥1회)·ALB 주소창이 보이는 데모·실제 트러블슈팅. private AI 근거와 public 게임 증거를 분리한다.
+
+권한·GHCR public pull·amd64 실행·정상자원·실제OOM·전체AI·업데이트/rollback은 실제 검증 후 완료 표시한다. Minikube/영상은 백업이며 EKS 성공으로 소개하지 않는다. 일정표는11/16~22 EKS주간·11/26 데모데이·11/30이후 운영진정리 예정이며 최신 공지를 확인한다.
