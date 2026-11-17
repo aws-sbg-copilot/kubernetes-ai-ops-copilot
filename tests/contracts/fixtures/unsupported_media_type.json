@@ -1,0 +1,25 @@
+{
+  "name": "unsupported_media_type",
+  "http_status": 415,
+  "request": {
+    "question": "현재 Pod 목록을 알려줘.",
+    "namespace": "demo"
+  },
+  "request_meta": {
+    "method": "POST",
+    "path": "/api/chat",
+    "content_type": "text/plain",
+    "raw_body": "{\"question\":\"현재 Pod 목록을 알려줘.\",\"namespace\":\"demo\"}"
+  },
+  "response": {
+    "status": "error",
+    "answer": "JSON 형식의 요청만 지원합니다.",
+    "evidence": [],
+    "tool_calls": [],
+    "trace_id": "c5883644-95be-4330-b6bb-64b18a3d4699",
+    "error": {
+      "code": "UNSUPPORTED_MEDIA_TYPE",
+      "message": "Content-Type은 application/json이어야 합니다."
+    }
+  }
+}

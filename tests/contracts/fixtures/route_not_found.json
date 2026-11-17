@@ -1,0 +1,22 @@
+{
+  "name": "route_not_found",
+  "http_status": 404,
+  "request": null,
+  "request_meta": {
+    "method": "GET",
+    "path": "/api/unknown",
+    "content_type": "application/json",
+    "raw_body": ""
+  },
+  "response": {
+    "status": "error",
+    "answer": "요청한 API 경로를 찾을 수 없습니다.",
+    "evidence": [],
+    "tool_calls": [],
+    "trace_id": "fcfc1801-b9ce-4d10-90a2-14255c5a1ba0",
+    "error": {
+      "code": "NOT_FOUND",
+      "message": "요청한 API 경로를 찾을 수 없습니다."
+    }
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "name": "pod_not_found",
+  "http_status": 200,
+  "request": {
+    "question": "fixture-missing-pod-000 Pod의 상태와 재시작 원인을 확인해줘.",
+    "namespace": "demo"
+  },
+  "response": {
+    "status": "insufficient_evidence",
+    "answer": "'fixture-missing-pod-000'이라는 이름의 Pod이 namespace 'demo'에 존재하지 않습니다. 현재 확인된 Pod의 상태 중 'test-app-69f488dfb6-zjl6n'은 Running 상태이며, 재시작 횟수는 1입니다. 하지만 'fixture-missing-pod-000' Pod에 대한 재시작 원인은 확인할 수 없습니다.",
+    "evidence": [
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.name",
+        "value": "test-app-69f488dfb6-zjl6n"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.phase",
+        "value": "Running"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.ownerReferences[0].kind",
+        "value": "ReplicaSet"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.ownerReferences[0].name",
+        "value": "test-app-69f488dfb6"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].ready",
+        "value": true
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].restartCount",
+        "value": 1
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool": "get_pod",
+        "status": "error"
+      },
+      {
+        "tool": "list_pods",
+        "status": "success"
+      }
+    ],
+    "trace_id": "cefa6ca8-ada3-49a9-ba1a-5fba3dd27e95"
+  }
+}

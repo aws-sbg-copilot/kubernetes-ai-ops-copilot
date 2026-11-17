@@ -1,0 +1,113 @@
+{
+  "name": "pod_owner_deployment",
+  "http_status": 200,
+  "request": {
+    "question": "test-app-69f488dfb6-zjl6n Pod의 ownerReferences를 따라 ReplicaSet과 Deployment를 확인하고 배포 상태를 알려줘.",
+    "namespace": "demo"
+  },
+  "response": {
+    "status": "answered",
+    "answer": "test-app-69f488dfb6-zjl6n Pod은 현재 \"Running\" 상태이며, \n\n- **OwnerReferences**: 이 Pod은 \"test-app-69f488dfb6\"라는 이름의 ReplicaSet에 의해 소유되고 있습니다. \n- **ReplicaSet**: 하지만, 해당 ReplicaSet에 대한 정보는 조회되지 않았습니다. \n\n- **Deployment 상태**: 확인된 Deployment \"test-app\"은 1개의 파드를 목표로 하며, 현재 1개의 파드가 준비 및 사용 가능하다고 보고되고 있습니다. \n따라서 배포 상태는 정상으로 보입니다.",
+    "evidence": [
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.name",
+        "value": "test-app-69f488dfb6-zjl6n"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.phase",
+        "value": "Running"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.ownerReferences[0].kind",
+        "value": "ReplicaSet"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.ownerReferences[0].name",
+        "value": "test-app-69f488dfb6"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].ready",
+        "value": true
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].restartCount",
+        "value": 1
+      },
+      {
+        "tool": "get_deployment",
+        "resource": "Deployment/demo/test-app",
+        "field": "metadata.name",
+        "value": "test-app"
+      },
+      {
+        "tool": "get_deployment",
+        "resource": "Deployment/demo/test-app",
+        "field": "spec.replicas",
+        "value": 1
+      },
+      {
+        "tool": "get_deployment",
+        "resource": "Deployment/demo/test-app",
+        "field": "status.readyReplicas",
+        "value": 1
+      },
+      {
+        "tool": "get_deployment",
+        "resource": "Deployment/demo/test-app",
+        "field": "status.availableReplicas",
+        "value": 1
+      },
+      {
+        "tool": "get_deployment",
+        "resource": "Deployment/demo/test-app",
+        "field": "spec.template.spec.containers[test-app].resources.requests.cpu",
+        "value": "10m"
+      },
+      {
+        "tool": "get_deployment",
+        "resource": "Deployment/demo/test-app",
+        "field": "spec.template.spec.containers[test-app].resources.limits.cpu",
+        "value": "100m"
+      },
+      {
+        "tool": "get_deployment",
+        "resource": "Deployment/demo/test-app",
+        "field": "spec.template.spec.containers[test-app].resources.requests.memory",
+        "value": "16Mi"
+      },
+      {
+        "tool": "get_deployment",
+        "resource": "Deployment/demo/test-app",
+        "field": "spec.template.spec.containers[test-app].resources.limits.memory",
+        "value": "64Mi"
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool": "list_pods",
+        "status": "success"
+      },
+      {
+        "tool": "get_replicasets",
+        "status": "success"
+      },
+      {
+        "tool": "get_deployment",
+        "status": "success"
+      }
+    ],
+    "trace_id": "3b43378c-2a8b-4016-8f0c-1e0c64604ff1"
+  }
+}

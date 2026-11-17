@@ -1,0 +1,19 @@
+{
+  "name": "chat_error_503",
+  "http_status": 503,
+  "request": {
+    "question": "현재 Pod 목록과 상태를 알려줘.",
+    "namespace": "demo"
+  },
+  "response": {
+    "status": "error",
+    "answer": "Kubernetes 조회 서비스를 사용할 수 없습니다.",
+    "evidence": [],
+    "tool_calls": [],
+    "trace_id": "eb30162f-019b-4f7c-b297-b43c8ddbb8cb",
+    "error": {
+      "code": "MCP_UNAVAILABLE",
+      "message": "Kubernetes 조회 서비스를 사용할 수 없습니다."
+    }
+  }
+}
