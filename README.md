@@ -267,20 +267,31 @@ API Key는 GitHub, Dockerfile, Helm values 파일에 직접 기록하지 않습�
 
 Kubernetes 배포에서는 Secret을 통해 Agent API에 주입합니다.
 
-예를 들어 Agent API가 다음 환경변수를 사용하도록 구성할 수 있습니다.
+Helm Chart는 Agent API에 다음 환경변수를 주입합니다.
 
-```env
-OPENAI_API_KEY=<secret-value>
-LLM_MODEL=gpt-5-mini
-MCP_SERVER_URL=http://kubernetes-mcp:8000/mcp
-TARGET_NAMESPACE=demo
+| 환경변수 | 값 | 출처 |
+|---|---|---|
+| `LLM_MODEL` | `gpt-5-mini` | `values.yaml`의 `agent.llmModel` |
+| `TARGET_NAMESPACE` | `demo` | `values.yaml`의 `targetNamespace` |
+| `MCP_SERVER_URL` | `http://kubernetes-mcp:8000/mcp` | 템플릿 고정 (같은 Namespace의 MCP Service) |
+| `OPENAI_API_KEY` | Secret 값 | Secret `openai-api-key`의 `OPENAI_API_KEY` 키 |
+
+Secret은 Helm이 만들지 않습니다. 배포 전에 클러스터에 직접 생성합니다.
+
+```bash
+kubectl create namespace copilot-system --dry-run=client -o yaml | kubectl apply -f -
+
+# 입력한 키가 셸 히스토리에 남지 않도록 read -s 사용
+read -s OPENAI_API_KEY
+kubectl create secret generic openai-api-key \
+  -n copilot-system \
+  --from-literal=OPENAI_API_KEY="$OPENAI_API_KEY"
+unset OPENAI_API_KEY
 ```
 
-`OPENAI_API_KEY`의 실제 값은 별도 Kubernetes Secret에서 가져오도록 설정합니다.
+Secret 이름과 키는 `values.yaml`의 `agent.openaiSecret`에서 바꿀 수 있습니다.
 
-Secret의 이름과 주입 방식은 Helm Chart 구현 시 확정합니다.
-
-Mock LLM 모드에서는 실제 API Key 없이 개발 및 테스트할 수 있어야 합니다.
+Secret 참조는 `optional: true`이므로 **Secret이 없어도 Agent API Pod는 기동합니다.** 이 경우 `OPENAI_API_KEY` 없이 실행되며, Mock LLM 모드로 개발 및 테스트할 수 있습니다.
 
 ### 8. Helm으로 전체 시스템 배포
 
@@ -345,13 +356,15 @@ kubectl logs <pod-name> -n copilot-system
 
 기본 서비스 구성:
 
-```text
-Namespace: copilot-system
+| Service | Namespace | Service 포트 → 컨테이너 포트 | 비고 |
+|---|---|---|---|
+| `frontend` | `copilot-system` | 80 → 8080 | non-root nginx라 컨테이너는 8080 사용 |
+| `agent-api` | `copilot-system` | 8001 → 8001 | frontend `nginx.conf`가 `agent-api:8001`로 프록시하므로 이름·포트 고정 |
+| `kubernetes-mcp` | `copilot-system` | 8000 → 8000 | 외부 노출 없음 |
+| `demo-game` | `demo` | 8000 → 8000 | 10-2 참고 |
+| `demo-web` | `demo` | 8080 → 8080 | 10-2 참고 |
 
-frontend       : 80
-agent-api      : 8000
-kubernetes-mcp : 8000
-```
+모든 Pod는 non-root(UID 10001)로 실행됩니다.
 
 Frontend의 Nginx는 `/api` 요청을 Agent API로 전달해야 합니다.
 
@@ -376,6 +389,21 @@ http://kubernetes-mcp:8000/mcp
 ```
 
 이 주소는 Kubernetes 내부 DNS를 이용하므로 로컬 PC의 일반 브라우저에서 직접 접근하는 주소가 아닙니다.
+
+통신 경로 확인:
+
+```bash
+# Frontend → Agent API 프록시 (port-forward 유지한 채 다른 터미널에서 curl)
+kubectl port-forward -n copilot-system svc/frontend 8080:80
+curl localhost:8080/api/config          # {"target_namespace":"demo"}
+
+# Agent API → MCP Server 내부 통신 (slim 이미지라 curl 대신 python 사용)
+kubectl exec -n copilot-system deploy/agent-api -- \
+  python -c "import urllib.request;print(urllib.request.urlopen('http://kubernetes-mcp:8000/health').read())"
+
+# non-root 실행 확인 (uid=10001)
+kubectl exec -n copilot-system deploy/agent-api -- id
+```
 
 ### 10-1. MCP Server 배포 확인 (구현됨)
 
