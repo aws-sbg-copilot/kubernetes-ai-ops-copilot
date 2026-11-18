@@ -1,7 +1,7 @@
 # 배포 기준 — Minikube / 동아리 EKS
 
-갱신일: 2026-11-17. 3·4주차 워크북과 팀의 후속 설계 결정을 반영한다.
-**채택한 구현 기준이며 배포 성공 보고서가 아니다.** 현재 Helm은 MCP 중심이고 전체 차트·Makefile·경로/접근 제어 구현은 남아 있다. 실제 적용값과 검증 결과를 별도로 기록한다.
+갱신일: 2026-11-19. 3·4주차 워크북과 팀의 후속 설계 결정을 반영한다.
+**채택한 구현 기준이며 배포 성공 보고서가 아니다.** 현재 Helm에는 전체 컴포넌트 템플릿과 demo-api 한 Pod·두 컨테이너 구성이 있다. Makefile·공개 경로/접근 제어·배포용 env 연동 및 전체 배포 검증은 남아 있다. 실제 적용값과 검증 결과를 별도로 기록한다.
 
 ## 1. 이전 설계에서 변경한 것
 
@@ -91,6 +91,8 @@ kubectl -n container-1 port-forward svc/frontend 18081:8081
 Deployment는 replica1·`Recreate`를 채택하고 짧은 중단을 허용한다. 컴포넌트별 변경 단위를 나눠 순차 업데이트한다. 하나의 Helm 변경으로 여러 Deployment가 동시에 갱신될 수 있으므로 Recreate만으로 순차 처리가 보장되지 않는다. rollout·기존 Pod 종료·자원 사용량을 확인하며 강제삭제로 우회하지 않는다.
 
 데모 정상값: `CELLVERSE_PLAYER_MEMORY_MIB=0`, `CELLVERSE_MAX_PLAYERS=8`, `CELLVERSE_DEV_MODE=0`. OOM 실험 초기값은32Mi/접속자·게임limit192Mi·1~8명 단계 증가다. 종료 인원을 예측값으로 확정하지 않는다. 실제 `lastState.terminated.reason=OOMKilled`와 restartCount를 관측한다. 정상 서버부터 측정하고 시연 종료 후 실험off로 복구한다. 선택적으로 게임limit384Mi 비교 시 전체limit1216Mi이나 실제 설정으로 재계산한다. 자동 복구 기능을 추가하는 것이 아니다.
+
+개인 플레이 상태 복원은 별도 설정 없이 기본 동작한다. 브라우저 탭에 저장한 개인 상태를 재접속 시 전달하며 서명키·Secret·환경변수·DB·PVC·추가 Pod를 요구하지 않는다. Infra는 새 앱 이미지를 반영하면 된다. 기존 worker 1개·replica 1개와 OOM 실험 방식은 유지한다. 월드·실험 버퍼와 Kubernetes 복구는 별개이며 상세 동작·검증 절차는 `demo-app/README.md`를 따른다.
 
 ## 5. 권한·Secret·환경 정책
 
