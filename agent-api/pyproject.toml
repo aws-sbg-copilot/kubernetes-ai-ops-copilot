@@ -10,6 +10,9 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.115,<1",
+    "jsonschema>=4,<5",
+    "mcp>=2,<3",
+    "openai>=2,<3",
     "pydantic>=2.10,<3",
     "pydantic-settings>=2.7,<3",
     "uvicorn>=0.34,<1",
@@ -20,6 +23,9 @@ dev = ["pytest>=8.3,<10", "httpx>=0.28,<1"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/app"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["**/*:Zone.Identifier"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

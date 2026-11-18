@@ -63,4 +63,4 @@ def load_settings(env_file: str | Path | None = None) -> Settings:
     Application lifespan calls this once and injects the result.
     No implicit dotenv search or global settings cache is used.
     """
-    return Settings(_env_file=env_file, _env_file_encoding="utf-8")
+    return Settings(_env_file="../.env", _env_file_encoding="utf-8")

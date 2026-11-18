@@ -4,9 +4,141 @@
 
 ## 현재 상태
 
-현재는 **HTTP API 기반 구현 단계**입니다. Python 3.12 패키지·설정 로더, FastAPI 시작 시 설정 검증, `/healthz`, `/api/config`와 `/api/chat`, 설정·API 계약 테스트를 구현했습니다. Dockerfile은 있으며 실제 Agent Loop와 외부 Client는 미구현입니다.
+현재는 **HTTP API에 LLM/MCP Client·Tool Adapter·Agent Loop를 연결한 단계**입니다. Python 3.12 패키지·설정 로더, FastAPI 시작 시 설정 검증, `/healthz`, `/api/config`와 `/api/chat`, Evidence 생성·출처 검증 및 합성 통합 테스트를 구현했습니다.
 
-`/api/chat`의 입력 검증과 Orchestrator 위임 경계는 동작합니다. 기본 Orchestrator는 미구현 상태로 `InternalError(operation="orchestrator_not_configured")`를 발생시키며, HTTP에서는 공통 **500 / INTERNAL_ERROR** 응답이 됩니다. 정상·근거 부족 응답은 테스트에서 합성 Mock으로 검증합니다. 실제 LLM/MCP Client 의존성은 해당 구현 단계에서 SDK 호환성을 확인해 추가합니다.
+### `/api/chat` 기본 의존성 연결 (2026-11-14)
+
+기본 앱은 `RuntimeOrchestrator`를 사용합니다. 유효한 채팅 요청마다
+`OpenAILLMClient`, `StreamableMCPClient`, `KubernetesToolAdapter`, `LoopOrchestrator`를
+생성합니다. MCP 도구 발견 → LLM 판단 → 인자 검증 → MCP 조회 → 결과 검증·근거 생성 →
+후속 LLM 판단을 실행하며, 요청 간 도구 등록·대화 이력·관측 결과를 공유하지 않습니다.
+
+LLM SDK 연결은 `async with`로 요청 성공·실패·취소 시 닫습니다. MCP 연결은 각 작업에서
+열고 닫습니다. 전체 HTTP deadline은 생성과 정리도 포함합니다. 초기 MVP에서는 격리를
+위해 요청 간 연결 풀을 재사용하지 않습니다. 기존 `orchestrator_factory`와 FastAPI
+dependency override는 유지하며 주입한 테스트 Orchestrator의 수명은 주입자가 관리합니다.
+
+서버 시작·`/healthz`·`/api/config`·잘못된 입력·다른 Namespace 요청에서는 외부 Client를
+생성하거나 호출하지 않습니다. 키가 없거나 비어 있으면 채팅만 `502 / LLM_UNAVAILABLE`로
+실패합니다. MCP 장애는 503, 전체 시간 초과는 504이며, 이미 검증한 근거·호출 이력은 보존합니다.
+
+**최종 결과 정책:** LLM은 Tool 결과와 서버의 `verified_evidence`를 읽고 내부 JSON
+(`status`, `answer`, `citations`)을 반환합니다. `finish()`는 호출 ID와 근거 인덱스를
+대조하고 LLM의 진단 문장을 반환합니다. `answered`에는 최소 하나의 근거 참조가 필요합니다.
+각 `verified_evidence` 항목에는 완성된 `citation` 객체를 포함해 LLM이 그대로 복사하도록
+합니다. 호출 ID를 API 메타데이터에서 추측할 필요가 없으며 HTTP evidence에는 추가하지 않습니다.
+OOM 표현에는 직접 종료 사유 근거가 필요합니다. 형식/참조 오류·거절·호출 한도 초과는
+추가 LLM 호출 없이 `insufficient_evidence`로 처리합니다. 빈 목록과 로그만 있는 결과는
+현재 참조 가능한 필드가 없어 `insufficient_evidence`입니다.
+출처 검증은 자연어의 모든 주장이나 리소스 연결의 의미적 정확성을 보장하지 않습니다.
+실제 LLM 진단 품질과 민감정보 비노출은 추가 검증 대상입니다.
+
+### Tool Adapter (2026-11-14)
+
+`app.tool_adapter.adapter.KubernetesToolAdapter(settings)`는 외부 통신 없이
+발견된 MCP 도구를 Responses Function Tool로 변환합니다. 분석 요청별 인스턴스를 사용합니다.
+`definitions(discovered)` → `arguments(call, definition)` →
+`payload(raw, namespace=..., tool=..., arguments=...)` 순서로 호출합니다.
+
+- 허용된 도구 6개만 등록하며 중복 이름·잘못된 스키마는 거부합니다. 현재 서버의 평평한
+  string/integer/boolean 인자 스키마를 지원합니다. `$ref`, 조합·중첩 스키마 등 미지원
+  구조를 조용히 제거하지 않습니다. 이름·설명·inputSchema를 보존하고 `strict: false`를
+  명시해 선택 인자를 필수/null로 바꾸지 않습니다. 기본값도 자동으로 넣지 않습니다.
+- 호출 인자는 중복 키·비정상 JSON·NaN·타입 불일치·추가 인자를 거부하고,
+  발견된 스키마와 로컬 6개 Tool 계약을 모두 검사합니다. Namespace는 설정값과 같아야 합니다.
+- SDK `CallToolResult.structured_content`를 사용합니다. envelope·오류 플래그·텍스트 중복
+  표현의 일치, 광고된 outputSchema 및 도구별 data를 검사합니다. 리소스 이름·컨테이너·
+  previous·Event 필터·ReplicaSet ownerReferences를 호출 인자와 대조합니다.
+- 누락/null을 구분하고 타입을 변환하지 않습니다. 중복 리소스·컨테이너 이름은 거부합니다.
+  관측되지 않은 상태나 OOM 원인을 생성하지 않습니다. 근거 생성은 Evidence의 책임입니다.
+- 알려진 자격증명 패턴·이메일·국내 휴대전화 및 민감한 라벨 값을 기본 마스킹합니다.
+  모든 민감정보 탐지를 보장하지는 않습니다. 오류 메시지는 코드별 안전한 문구로 치환합니다.
+  로그/Event의 지시문은 데이터로만 전달되며 도구 등록이나 실행 권한을 바꾸지 않습니다.
+- 로그는 요청 줄 수(기본 100, 최대 200)와 UTF-8 16KiB로 제한하고 `truncated`를 보존·갱신합니다.
+  Event는 요청 개수(기본 30, 최대 50)를 초과하면 실패합니다. 나머지 배열은 최대 200개,
+  최종 JSON은 기본 64KiB(`max_result_bytes` 생성자 인자로 조정), SDK wrapper는 그 4배로
+  제한합니다. 로그 외 결과는 부분 목록을 완전한 결과로 오인하지 않도록 초과 시 거부합니다.
+
+내부 `ToolAdapter.payload`에 `tool`·`arguments`를 추가하고 Loop와 테스트용 Adapter를
+함께 수정했습니다. 공유 HTTP/MCP 필드는 그대로입니다. Loop가 원래 `call_id`로 전체
+payload JSON을 `function_call_output`에 연결합니다. 유효하지 않은 호출은 실행 이력에
+추가하지 않고, 실패 결과는 성공 근거로 취급하지 않습니다.
+
+`tests/test_tool_adapter.py`는 6개 합성 계약, 마스킹·제한·오류 및 실제 SDK 메모리 서버 →
+MCP Client → Adapter → Loop → Mock LLM 흐름을 검사합니다. 실제 OpenAI 호출은 하지 않습니다.
+변환 형식은 [공식 Function Calling 문서](https://developers.openai.com/api/docs/guides/function-calling)를 따릅니다.
+
+### MCP Client (2026-11-14)
+
+`app.mcp.client.StreamableMCPClient`는 공식 MCP SDK v2(`uv.lock`: 2.3.0)의
+Streamable HTTP Client를 사용합니다. `Settings.mcp_server_url`만 연결 대상으로
+사용하며 분석 요청마다 인스턴스를 만들고 `list_tools()` 이후 `call_tool()`을 호출합니다.
+각 작업은 같은 asyncio Task 안에서 SDK 연결을 열고 닫습니다. 연결 재사용은 하지 않으며,
+도구 호출 자동 재시도도 하지 않습니다. Agent의 전체 deadline 안에서 호출해야 합니다.
+
+- 페이지를 순회해 허용된 조회 도구 6개만 발견하고 이름·설명·inputSchema·outputSchema를 보존합니다.
+- 발견하지 않은 도구, 다른 Namespace, 입력 스키마 위반은 네트워크 호출 전에 거부합니다.
+- 연결·발견·호출에 `MCP_TOOL_TIMEOUT_SECONDS`를 적용하고 취소 시 연결을 정리합니다.
+- 구조화된 공통 envelope, UTC 관측 시각, 성공 결과의 outputSchema와 MCP 오류 플래그를 검사합니다.
+  텍스트 content가 있다면 구조화 payload와 일치해야 합니다. 외부 JSON Schema 참조는 거부합니다.
+- `NOT_FOUND` 등 개별 실패는 SDK `CallToolResult` 그대로 Adapter에 전달하며,
+  연결/프로토콜 오류·잘못된 결과·`K8S_UNAVAILABLE`은 `MCPUnavailableError`로 구분합니다.
+  개별 호출 TimeoutError는 Agent가 TIMEOUT으로 기록합니다. 발견 timeout은 서비스 실패입니다.
+- 반환 객체는 **아직 LLM 전달용 데이터가 아닙니다**. 도구별 data 검증·로그 마스킹·크기 제한과
+  LLM 변환은 Tool Adapter에서 처리합니다. SDK의 `structured_content`와
+  `is_error`를 읽어야 하며 `ok: false`를 성공으로 처리하면 안 됩니다.
+
+참조한 서버는 로컬 추적 브랜치 `origin/feature/kubernetes-mcp-server`의 `b5f28ac`입니다.
+작업 트리의 `kubernetes-mcp/`에는 아직 병합되지 않았으며 원격 최신 상태는 확인하지 않았습니다.
+서버는 6개 도구, Namespace 검사, 컨테이너 직전 종료 상태, ownerReferences,
+로그 200줄/16KiB 및 Event 최대 50개 제한을 구현합니다. 서버가 outputSchema를
+광고하지 않으므로 Client의 공통 envelope 검증만으로 도구별 data 정합성을 보장하지 않습니다.
+
+`tests/test_mcp_client.py`는 합성 SDK 응답, 실제 SDK 메모리 서버와 로컬 Streamable HTTP
+서버를 사용합니다. 실제 Kubernetes/Minikube 및 LLM 연동은 별도 검증 대상입니다.
+기본 HTTP 앱은 `RuntimeOrchestrator`로 연결됩니다. 유효한 키·모델과 실행 중인 MCP 서버가 필요합니다.
+
+SDK 참고: [공식 Client 문서](https://py.sdk.modelcontextprotocol.io/client/).
+
+### Agent Loop와 임시 진단 프롬프트
+
+`agent/prompts.py`의 `SYSTEM_PROMPT`에 임시 한국어 진단 정책을 작성했습니다. 최소 조회 전략, 컨테이너별 OOMKilled 직접 근거, ownerReferences 추적, 관측과 추정의 구분, 읽기 전용·Namespace 제한, 비신뢰 로그/Event 처리와 민감정보 비노출을 포함합니다. 최종 출력은 자연어 answer와 status, citations를 담은 내부 JSON이며 HTTP 필드와 실행 이력은 애플리케이션이 구성합니다. 프롬프트는 코드의 권한·한도·근거 검증을 대체하지 않습니다.
+
+`LoopOrchestrator`는 Settings, LLMClient, MCPClient, ToolAdapter를 생성자로 주입받습니다. MCP·Adapter·ResultPolicy의 내부 연결 계약은 `agent/ports.py`에 정의합니다. 기본 HTTP 경로에 연결했으며 실제 SDK와 합성 전송 계층으로 검증했습니다.
+
+- 요청마다 별도 대화 이력·관측 목록·호출 카운터를 만들고, 도구 발견 → LLM → 인자 검증 → MCP 실행 → 결과 반환을 반복합니다. reasoning을 포함한 응답 항목과 원래 call_id를 보존합니다.
+- 발견된 6개 조회 도구만 노출하며 요청 Namespace와 각 실행 인자의 Namespace를 검사합니다. 구현한 Adapter가 인자 스키마와 결과를 검증하고 마스킹·크기 제한을 적용합니다.
+- Settings의 LLM/MCP 호출 횟수 및 전체/개별 시간을 적용합니다. 도구별 실패는 기록하고 계속할 수 있으며, 전체 타임아웃과 외부 취소 시 진행 기록을 유지합니다. 발견·실행 전 거부는 실행 이력에 넣지 않습니다.
+- `ResultPolicy.evidence()`는 각 call_id의 실제 관측에서 검증된 근거를 추출하고, `finish()`는 답변을 검증하거나 호출 제한 시 추가 LLM 호출 없이 답변을 만듭니다. 정책은 요청 간 상태를 공유하면 안 됩니다.
+- 기본 `ConservativeResultPolicy.finish()`는 `result_policy.py`에 위임해 내부 진단 JSON과 근거 참조를 검증합니다. HTTP 근거와 실행 이력은 계속 Loop가 실제 관측으로 구성합니다.
+- 기존 `create_app(orchestrator_factory=...)`로 테스트 Orchestrator를 주입할 수 있으며 기본 앱은 RuntimeOrchestrator가 요청마다 실제 의존성을 구성합니다.
+
+검증: `uv run --locked pytest -q`로 합성 테스트를 실행합니다. 실제 LLM/MCP/Kubernetes 통합과 임시 프롬프트의 진단 품질은 검증하지 않았습니다.
+
+### Evidence 생성과 검증
+
+기존 `agent/schemas.py`의 `Evidence(tool, resource, field, value)` 응답 모델을 유지합니다.
+`evidence/builder.py`의 `EvidenceBuilder.build(observation)`은 Adapter에서 검증한 성공 payload의 허용 필드만 추출합니다. Pod 컨테이너 종료 상태·재시작 수·자원 설정, Deployment/ReplicaSet replica 수, 실제 ownerReferences, Event type/reason을 원본 경로 또는 계약된 Event 경로로 매핑합니다. 추출 대상이 아닌 필드는 생략합니다.
+
+`evidence/validator.py`의 `EvidenceValidator.validate(candidate, call_id=..., observations=...)`는 정확히 하나의 호출 관측과 tool/resource/field/value 및 값 타입을 대조합니다. 호출 ID는 내부 출처 추적용이며 HTTP 필드를 추가하지 않습니다. 필드 누락과 null, bool과 int, 반복 조회 결과를 구분합니다. 출처가 모호하거나 일치하지 않으면 False를 반환합니다.
+
+Builder는 전체 MCP 스키마 검증·마스킹을 대체하지 않습니다. 로그와 Event message, labels/annotations는 현재 추출하지 않습니다. list_pods의 currentReason만으로 Waiting/Terminated를 추측하거나 exit code 137에서 OOMKilled를 추론하지 않습니다. 이 기능은 관측 필드 검증이며 자연어 최종 답변의 타당성 판정은 별도 구현 대상입니다.
+
+`/api/chat`의 기본 경로는 실제 Client와 Adapter를 실행합니다. `tests/test_chat_runtime.py`는 Orchestrator를 교체하지 않고 실제 OpenAI SDK의 합성 HTTP transport와 MCP SDK 메모리 서버를 연결해 HTTP 응답, 오류, 동시 요청 격리 및 자원 종료를 검증합니다.
+
+### LLM Client
+
+`app.llm.client.OpenAILLMClient`는 공식 OpenAI Python SDK의 비동기 Responses API를 한 번 호출합니다. `LLMClient` Protocol로 Mock을 주입할 수 있습니다. 생성 시 Settings의 모델과 키를 사용하며, 직접 SDK Client를 주입하면 그 객체의 종료 책임은 호출자에게 있습니다. 자체 생성한 Client는 `async with` 또는 `aclose()`로 닫습니다.
+
+- `generate(instructions=..., input_items=..., tools=..., timeout_seconds=...)`에 Agent가 관리하는 지침·대화 이력·Function Tool 정의·남은 요청 시간을 전달합니다.
+- 반환값은 `text`, `function_calls`, `output_items`, `refusals`입니다. `function_calls`의 인자는 검증 전 문자열이며 Tool Adapter가 JSON 파싱·권한·Namespace·스키마를 검사해야 합니다. 거절 응답은 `refusals`로 구분합니다.
+- 다음 호출은 기존 이력에 `output_items` 전체를 추가한 뒤, 각 호출의 `call_id`와 일치하는 `function_call_output`을 추가합니다. reasoning 항목도 유지합니다. 클라이언트는 요청 간 이력을 보관하지 않습니다.
+- `store=False`와 encrypted reasoning 전달을 사용합니다. 자동 재시도는 비활성화하고 시간 제한은 전달된 남은 시간과 전체 요청 설정 중 작은 값입니다. 호출 횟수 제한은 이후 Agent에서 구현합니다.
+- 연결·HTTP 오류, 미완료·빈 응답은 안전한 `LLMUnavailableError`로 변환합니다. 외부 취소는 그대로 전파하므로 API의 전체 deadline 처리가 유지됩니다. LLM 결과는 검증된 Evidence가 아닙니다.
+
+`tests/test_llm_client.py`는 실제 SDK와 합성 HTTP transport로 요청, 다중 함수 호출, 이력 보존, 거절·오류·취소 및 자원 종료를 검사합니다. 실제 API 호출이나 실제 키는 사용하지 않습니다.
+
+참고: [공식 Function Calling 문서](https://developers.openai.com/api/docs/guides/function-calling), [Python SDK 문서](https://developers.openai.com/api/reference/python).
 
 2026-11-11: core/exception/exceptions.py의 예외를 handlers.py에서 공통 HTTP 응답으로 변환하도록 구현했습니다. FastAPI 검증 오류·HTTP 오류·예상하지 못한 실패도 같은 형식으로 반환합니다. 415 사전 검사, 403 Namespace 제한, 전체 deadline의 504 변환, 405 Allow 헤더, UUID 추적 ID를 지원합니다. 5xx에서는 요청별 AnalysisProgress에 기록된 검증·마스킹된 근거와 실제 Tool 호출 이력만 보존합니다. 로그는 추적 ID·오류 코드·HTTP 상태·예외 및 원인 타입을 기록하며 원문과 내부 컨텍스트를 출력하지 않습니다. 실제 Agent의 근거 검증은 아직 미구현입니다.
 
@@ -34,6 +166,26 @@ LLM_MODEL=synthetic-model TARGET_NAMESPACE=container-1 uv run --locked uvicorn a
 
 다른 터미널에서 `curl http://127.0.0.1:8001/healthz`로 `{"status":"ok"}`를 확인할 수 있습니다. Frontend의 `/api` 프록시 대상은 `http://127.0.0.1:8001`로 설정합니다. 이 변경에는 Frontend 프록시 설정 수정이 포함되지 않습니다.
 
+실제 채팅 경로를 실행하려면 사용 가능한 모델 ID를 `LLM_MODEL`, 키를 `OPENAI_API_KEY`로
+현재 셸에 안전하게 주입하고 MCP 서버를 별도로 실행합니다. 위 `synthetic-model`은 실호출용이 아닙니다.
+
+```bash
+# LLM_MODEL과 OPENAI_API_KEY가 현재 셸에 설정된 상태에서 실행
+TARGET_NAMESPACE=demo MCP_SERVER_URL=http://127.0.0.1:8000/mcp \
+  uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8001
+```
+
+다른 터미널에서:
+
+```bash
+curl http://127.0.0.1:8001/api/chat \
+  -H 'Content-Type: application/json' \
+  -d '{"question":"재시작 중인 Pod의 원인을 확인해 줘","namespace":"demo"}'
+```
+
+이 명령은 실제 LLM 호출을 발생시킬 수 있습니다. 현재 작업 트리의 `kubernetes-mcp/`에는
+서버 브랜치가 병합되지 않았으므로 폴더가 있다는 것만으로 서버가 실행된다고 가정하지 않습니다.
+
 설정은 FastAPI lifespan에서 시작 시 한 번 로드하며 실패하면 서버 시작을 중단합니다. 프로젝트 루트나 현재 디렉터리의 `.env`를 자동 탐색하지 않습니다. 직접 설정을 로드할 때는 다음을 사용합니다.
 
 ```python
@@ -43,7 +195,7 @@ settings = load_settings()  # 프로세스 환경변수 사용, LLM_MODEL 필수
 # settings = load_settings("../.env")  # 명시한 파일보다 환경변수가 우선
 ```
 
-실제 키 없이 합성 모델명으로 설정 검증·Mock 개발이 가능합니다. `OPENAI_API_KEY`의 빈 문자열은 `None`으로 처리하며, 실제 LLM Client 구현 시 키 존재 여부를 검사해야 합니다. 키는 `SecretStr`로 보관하고 일반 직렬화와 설정 객체 repr에서 제외합니다. 검증 오류 문자열에서도 입력값을 숨기지만 오류 객체 전체나 설정 전체를 로그에 남기지 않습니다.
+실제 키 없이 합성 모델명으로 설정 검증·Mock 개발이 가능합니다. `OPENAI_API_KEY`의 빈 문자열은 `None`으로 처리하며, RuntimeOrchestrator가 채팅 실행 전에 키 존재 여부를 검사합니다. 키는 `SecretStr`로 보관하고 일반 직렬화와 설정 객체 repr에서 제외합니다. 검증 오류 문자열에서도 입력값을 숨기지만 오류 객체 전체나 설정 전체를 로그에 남기지 않습니다.
 
 ### Docker로 실행
 
@@ -101,7 +253,7 @@ API 계층은 Orchestrator에 위임하며 LLM/MCP Client를 직접 호출하지
 
 ## 목표 모듈 구조
 
-아래는 `AGENTS.md`에 정의된 **목표 구조**입니다. 현재 `main.py`, API 라우트·스키마·의존성, `core/config.py`·`exceptions.py`, Agent 인터페이스와 결과 스키마를 구현했습니다. 실제 실행 루프 및 나머지 기능 모듈은 구현 예정입니다.
+아래는 `AGENTS.md`에 정의된 **목표 구조**입니다. 실제 코드에는 HTTP API, Agent Loop와 요청별 조립을 담당하는 `agent/runtime.py`, LLM/MCP Client, Tool Adapter, Evidence 모듈이 있습니다. 개별 `limits.py`, `registry.py` 등 목표 파일이 모두 구현되었다는 의미는 아닙니다.
 
 ```text
 src/app/
@@ -228,7 +380,7 @@ MVP는 요청 완료 후 JSON을 반환하며, 실시간 스트리밍·WebSocket
 - **계약:** `/api/chat` 필드·HTTP 상태, MCP 6개 Tool의 인자·공통 payload·오류, 정규화 결과와 Evidence 매핑 일치.
 - **통합:** SDK Tool 발견·호출, 실제 OOMKilled 종료 상태와 답변 근거 일치, 타 Namespace 접근 거부, MCP ServiceAccount의 쓰기 권한 거부, Vite/Nginx `/api` 프록시 통과.
 
-현재 `tests/test_config.py`에서 설정을, `tests/test_api.py`에서 lifespan과 HTTP 계약을 검증합니다. 실제 Agent/MCP 테스트는 구현 단계에 추가하며, Mock 성공과 실제 Kubernetes 통합 성공을 구분해 보고합니다.
+설정·HTTP 계약·Agent Loop·LLM/MCP Client·Adapter·Evidence 단위 테스트와 `tests/test_chat_runtime.py`의 기본 앱 연결 테스트를 실행합니다. 합성 통합 성공과 실제 Kubernetes 통합 성공은 구분합니다.
 
 ## 보안 및 협업
 
