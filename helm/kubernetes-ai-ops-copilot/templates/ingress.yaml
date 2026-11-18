@@ -1,0 +1,29 @@
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: frontend
+  namespace: {{ include "kubot.namespace" . }}
+  labels:
+    app.kubernetes.io/name: frontend
+    {{- include "kubot.labels" . | nindent 4 }}
+  annotations:
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- if eq .Values.ingress.className "alb" }}
+    alb.ingress.kubernetes.io/healthcheck-path: "/{{ include "kubot.namespace" . }}/health"
+    {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  rules:
+    - http:
+        paths:
+          - path: "/{{ include "kubot.namespace" . }}"
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
+{{- end }}

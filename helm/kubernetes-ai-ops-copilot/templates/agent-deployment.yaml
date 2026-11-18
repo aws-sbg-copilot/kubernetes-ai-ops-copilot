@@ -2,12 +2,14 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: agent-api
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ include "kubot.namespace" . }}
   labels:
     app.kubernetes.io/name: agent-api
-    app.kubernetes.io/part-of: {{ .Chart.Name }}
+    {{- include "kubot.labels" . | nindent 4 }}
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: agent-api
@@ -16,9 +18,13 @@ spec:
       labels:
         app.kubernetes.io/name: agent-api
     spec:
+      # Kubernetes API를 쓰지 않으므로 SA 토큰 자동 마운트 끔 (MCP만 토큰 필요)
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: agent-api
           image: "{{ .Values.agent.image.repository }}:{{ .Values.agent.image.tag }}"
@@ -29,7 +35,7 @@ spec:
             - name: LLM_MODEL
               value: {{ .Values.agent.llmModel | quote }}
             - name: TARGET_NAMESPACE
-              value: {{ .Values.targetNamespace | quote }}
+              value: {{ include "kubot.namespace" . | quote }}
             # 같은 namespace 의 MCP Service 를 이름으로 호출
             - name: MCP_SERVER_URL
               value: "http://kubernetes-mcp:8000/mcp"
@@ -43,6 +49,8 @@ spec:
                   optional: true
           securityContext:
             allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           resources:
             {{- toYaml .Values.agent.resources | nindent 12 }}
           readinessProbe:

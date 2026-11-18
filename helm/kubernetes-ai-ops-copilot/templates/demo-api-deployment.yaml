@@ -1,0 +1,93 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-api
+  namespace: {{ include "kubot.namespace" . }}
+  labels:
+    app.kubernetes.io/name: demo-api
+    {{- include "kubot.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: demo-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: demo-api
+    spec:
+      # Kubernetes API를 쓰지 않으므로 SA 토큰 자동 마운트 끔 (MCP만 토큰 필요)
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: demo-game
+          image: "{{ .Values.demo.image.repository }}:{{ .Values.demo.image.tag }}"
+          imagePullPolicy: {{ .Values.demo.image.pullPolicy }}
+          # 이미지 기본 CMD(uvicorn cellverse.server:app, 8000) 그대로 사용
+          ports:
+            - containerPort: 8000
+          env:
+            # 브라우저가 port-forward한 web 주소에서 접속하므로 그 Origin만 허용
+            - name: CELLVERSE_ALLOWED_ORIGINS
+              value: "http://localhost:{{ .Values.demo.access.webPort }},http://127.0.0.1:{{ .Values.demo.access.webPort }}"
+            - name: CELLVERSE_MAX_PLAYERS
+              value: {{ .Values.demo.game.maxPlayers | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.demo.game.resources | nindent 12 }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 20
+        - name: demo-web
+          image: "{{ .Values.demo.image.repository }}:{{ .Values.demo.image.tag }}"
+          imagePullPolicy: {{ .Values.demo.image.pullPolicy }}
+          # 같은 이미지에서 정적 서버로 실행.
+          # --game-port: 브라우저가 WebSocket을 연결할 포트 (port-forward한 game 포트)
+          command:
+            - python
+            - -m
+            - cellverse.web
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8080"
+            - --game-port
+            - {{ .Values.demo.access.gamePort | quote }}
+          ports:
+            - containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.demo.web.resources | nindent 12 }}
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 20

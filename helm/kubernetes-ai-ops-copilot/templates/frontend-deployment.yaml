@@ -2,12 +2,14 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: frontend
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ include "kubot.namespace" . }}
   labels:
     app.kubernetes.io/name: frontend
-    app.kubernetes.io/part-of: {{ .Chart.Name }}
+    {{- include "kubot.labels" . | nindent 4 }}
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: frontend
@@ -16,9 +18,13 @@ spec:
       labels:
         app.kubernetes.io/name: frontend
     spec:
+      # Kubernetes API를 쓰지 않으므로 SA 토큰 자동 마운트 끔 (MCP만 토큰 필요)
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: frontend
           image: "{{ .Values.frontend.image.repository }}:{{ .Values.frontend.image.tag }}"
@@ -26,8 +32,11 @@ spec:
           # nginx-unprivileged: non-root 라 1024 미만 포트를 못 열어 8080 사용 (Service 가 80 으로 노출)
           ports:
             - containerPort: 8080
+            - containerPort: 8081
           securityContext:
             allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           resources:
             {{- toYaml .Values.frontend.resources | nindent 12 }}
           readinessProbe:
