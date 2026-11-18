@@ -90,7 +90,7 @@ jobs:
         run: python -m pytest -q
 
       - name: Docker build (no push)
-        run: docker build -t kubernetes-mcp:ci .
+        run: docker build -t copilot-mcp:ci .
 
   agent-api:
     needs: changes
@@ -111,7 +111,7 @@ jobs:
         run: uv run --locked pytest
 
       - name: Docker build (no push)
-        run: docker build -t agent-api:ci .
+        run: docker build -t copilot-agent:ci .
 
   frontend:
     needs: changes
@@ -134,7 +134,7 @@ jobs:
       - run: npm run build
 
       - name: Docker build (no push)
-        run: docker build -t frontend:ci .
+        run: docker build -t copilot-frontend:ci .
 
   demo-app:
     needs: changes
@@ -158,7 +158,7 @@ jobs:
         run: python -m pytest -q
 
       - name: Docker build (no push)
-        run: docker build -t demo-app:ci .
+        run: docker build -t copilot-demo:ci .
 
   # branch protection에서 이 job 하나만 required로 걸면 됨
   ci-result:

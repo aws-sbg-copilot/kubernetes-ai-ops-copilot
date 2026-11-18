@@ -107,13 +107,13 @@ deactivate
 이미지 1개로 게임 서버와 정적 서버를 모두 실행한다 (실행 명령만 다름).
 
 ```bash
-docker build -t demo-app:dev .
+docker build -t copilot-demo:dev .
 
 # 터미널 1: 게임 서버 (기본 CMD, 8000)
-docker run --rm --name demo-game -p 8000:8000 demo-app:dev
+docker run --rm --name demo-game -p 8000:8000 copilot-demo:dev
 
 # 터미널 2: 정적 서버 (명령 덮어쓰기, 8080)
-docker run --rm --name demo-web -p 8080:8080 demo-app:dev \
+docker run --rm --name demo-web -p 8080:8080 copilot-demo:dev \
   python -m cellverse.web --host 0.0.0.0
 ```
 
