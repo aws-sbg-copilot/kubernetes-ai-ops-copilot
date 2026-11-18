@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import type { AnalysisChatResponse } from '../../api/types'
+import SectionHeading from './SectionHeading'
 
 // HTTP 200 분석 결과(answered / insufficient_evidence)의 상태 배지와 answer를 표시한다.
 // - answer는 텍스트 노드로만 렌더한다(HTML 주입 금지). 줄바꿈은 whitespace-pre-wrap으로 유지한다.
@@ -67,17 +68,5 @@ function StatusBadge({ insufficient }: { insufficient: boolean }) {
     >
       ✓ answered
     </span>
-  )
-}
-
-// 회색 구분선 제목: "answer ────────"
-function SectionHeading({ id, children }: { id: string; children: string }) {
-  return (
-    <div className="flex items-center gap-3">
-      <h2 id={id} className="text-[13px] font-normal text-k-muted">
-        {children}
-      </h2>
-      <span aria-hidden="true" className="h-px flex-1 bg-k-line" />
-    </div>
   )
 }
