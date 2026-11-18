@@ -145,6 +145,22 @@ BASE_PATH=/container-1/ npm run dev:mock   # http://localhost:5173/container-1/
 | `timeout` | 70초 안에 본문까지 받지 못함 |
 | `aborted` | 호출한 쪽이 `signal`로 취소 |
 
+### 질문 전송 흐름 (`src/hooks/useChat.ts`, `src/lib/chatOutcome.ts`)
+
+- 전송 가능: config 조회 성공 + 공개 모드 아님 + 요청 중 아님. 요청 body는 `{question(trim), namespace(config 값)}`뿐이며 이전 대화는 보내지 않습니다.
+- 동시에 1요청만 보냅니다(ref 잠금). 요청 중에는 입력·run 버튼이 꺼지고 `⠹ running`, 진행 바(60초 기준 경과 비율), `00:08` 타이머, 상태줄 `running 8s`를 보여줍니다.
+- 질문-결과 쌍(turn)은 React state에만 쌓습니다(새로고침하면 사라짐). 새 결과로 자동 스크롤합니다.
+- 경과 시간은 프론트에서 잽니다: 결과 줄 `HTTP 200 · 12.4s · …`, 상태줄 `answered 12.4s`.
+
+| `sendChat` 결과 | RequestState | 화면 |
+| --- | --- | --- |
+| `ok` + `answered` | `success` | AnswerView + 근거·Tool 이력, 입력창 비움 |
+| `ok` + `insufficient_evidence` | `insufficient` | 노란 배지 + 근거·Tool 이력 |
+| 그 밖 (`agent_error` 등) | `error` | 결과 한 줄 `✗ error · CODE  HTTP xxx · n.ns`, 질문을 입력창에 다시 채움. 오류별 안내·재시도는 이슈 9 |
+| `aborted` | — | 화면을 떠날 때만 발생, 표시하지 않음 |
+
+결과 도착은 화면에 보이지 않는 짧은 문구(`aria-live`)로 알립니다. 결과 영역 전체에는 `aria-live`를 걸지 않습니다.
+
 ## Docker로 실행
 
 node로 빌드한 정적 파일을 nginx로 서빙한다. 설정은 `nginx/*.template`이며 빌드 시 `BASE_PATH`(기본 `/container-1/`)로 채워진다. 공개 8080은 `/container-1/api`를 403으로 막고, 비공개 8081만 `/container-1/api/...`를 `agent-api:8000/api/...`로 프록시한다.

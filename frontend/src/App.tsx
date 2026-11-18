@@ -1,48 +1,74 @@
-import { useRef, useState } from 'react'
 import ChatInput from './components/chat/ChatInput'
 import IdleIntro from './components/chat/IdleIntro'
-import MessageList, { type Message } from './components/chat/MessageList'
+import MessageList from './components/chat/MessageList'
 import AppShell from './components/layout/AppShell'
 import Header from './components/layout/Header'
 import StatusBar from './components/layout/StatusBar'
+import { useChat } from './hooks/useChat'
+import { useElapsedMs } from './hooks/useElapsedMs'
 import { useNamespaceConfig } from './hooks/useNamespaceConfig'
+import { announcement, finishedStatus, type ChatStatus } from './lib/chatOutcome'
+import { formatWholeSeconds } from './lib/elapsed'
+import { HISTORY_HINT, REFILLED_HINT, RUNNING_HINT } from './lib/inputHints'
 import { PUBLIC_MODE_PLACEHOLDER, sendBlockedHint } from './lib/namespaceDisplay'
 
 export default function App() {
   // 분석 대상 Namespace는 GET /api/config 응답에서만 온다. 조회 성공(ready) 전에는 전송할 수 없다.
-  const { config, canSend, retry } = useNamespaceConfig()
+  const { config, canSend: configReady, retry } = useNamespaceConfig()
   const namespace = config.status === 'ready' ? config.namespace : null
   // 공개 데모 모드(공개 listener 403 + 표식)는 입력 자체를 끈다. /api/chat을 호출하지 않는다.
   const isPublicMode = config.status === 'public'
 
-  const [messages, setMessages] = useState<Message[]>([])
-  const nextId = useRef(1)
+  // 질문 전송 흐름: API 호출·중복 방지·turn 기록은 useChat, 결과 해석은 lib/chatOutcome
+  const chat = useChat()
+  const lastTurn = chat.turns.at(-1)
+  const pendingStartedAt = lastTurn?.status === 'loading' ? lastTurn.startedAt : null
+  const pendingElapsedMs = useElapsedMs(pendingStartedAt)
+
+  // 전송 가능: config 성공(공개 모드 아님) + 요청 중 아님
+  const canSend = configReady && !chat.isLoading
 
   function handleSubmit(question: string) {
-    if (!canSend) return
-    setMessages((prev) => [...prev, { id: nextId.current++, question }])
-    // 실제 /api/chat 호출(namespace 포함)은 이슈 8
+    if (!canSend || namespace === null) return
+    chat.submit({ question, namespace })
   }
+
+  const chatStatus: ChatStatus | null = !lastTurn
+    ? null
+    : lastTurn.status === 'loading'
+      ? { text: `running ${formatWholeSeconds(pendingElapsedMs)}`, tone: 'running', detail: 'POST /api/chat' }
+      : finishedStatus(lastTurn.result, lastTurn.elapsedMs)
+
+  const inputHint =
+    chat.requestState === 'error' ? REFILLED_HINT : chat.turns.length > 0 ? HISTORY_HINT : null
 
   return (
     <AppShell
       header={<Header config={config} />}
       input={
         <ChatInput
+          key={chat.draft.key}
+          initialValue={chat.draft.text}
           namespace={namespace}
-          disabled={isPublicMode}
+          disabled={isPublicMode || chat.isLoading}
+          busy={chat.isLoading}
           placeholder={isPublicMode ? PUBLIC_MODE_PLACEHOLDER : undefined}
-          sendBlockedHint={sendBlockedHint(config)}
+          sendBlockedHint={sendBlockedHint(config) ?? (chat.isLoading ? RUNNING_HINT : null)}
+          hint={inputHint}
           onSubmit={handleSubmit}
         />
       }
-      footer={<StatusBar config={config} />}
+      footer={<StatusBar config={config} chat={chatStatus} />}
     >
-      {messages.length === 0 ? (
+      {chat.turns.length === 0 ? (
         <IdleIntro config={config} onRetryConfig={retry} />
       ) : (
-        <MessageList namespace={namespace} messages={messages} />
+        <MessageList turns={chat.turns} pendingElapsedMs={pendingElapsedMs} />
       )}
+      {/* 결과 도착 알림 (보조기술용 짧은 문구) */}
+      <p aria-live="polite" data-testid="result-announcer" className="sr-only">
+        {lastTurn && lastTurn.status !== 'loading' ? announcement(lastTurn.result) : ''}
+      </p>
     </AppShell>
   )
 }

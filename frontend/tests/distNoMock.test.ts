@@ -4,10 +4,15 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { build } from 'vite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { CHAT_STATUSES, ERROR_CODES, TOOL_NAMES } from '../src/api/types.ts'
 
 // 실제 vite.config.ts로 프로덕션 빌드를 임시 폴더에 만들고, Mock(MSW)이 섞이지 않았는지 확인한다.
 // VITE_API_MOCK=true를 켜 둔 채로 빌드해도 DEV가 false이므로 Mock이 빠져야 한다.
 const FIXTURES_DIR = join(import.meta.dirname, '..', '..', 'tests', 'contracts', 'fixtures')
+
+// fixture 이름 중 계약 값과 같은 것(예: insufficient_evidence는 status 값)은 앱이 정당하게 쓰므로 검사에서 뺀다.
+// trace_id는 fixture에만 있는 값이라 모두 검사한다.
+const CONTRACT_WORDS: ReadonlySet<string> = new Set([...CHAT_STATUSES, ...ERROR_CODES, ...TOOL_NAMES])
 
 let outDir = ''
 let files: { path: string; content: string }[] = []
@@ -70,9 +75,10 @@ describe('프로덕션 빌드(dist)에 Mock이 없다', () => {
   it('번들에 fixture 내용(이름·trace_id)이 없다', () => {
     const fixtures = readdirSync(FIXTURES_DIR).filter((name) => name.endsWith('.json'))
     expect(fixtures.length).toBeGreaterThan(0)
-    const needles = fixtures.flatMap((name) => {
-      const fixture = JSON.parse(readFileSync(join(FIXTURES_DIR, name), 'utf8'))
-      return [fixture.name, fixture.response?.trace_id].filter((v) => typeof v === 'string')
+    const needles = fixtures.flatMap((file) => {
+      const fixture = JSON.parse(readFileSync(join(FIXTURES_DIR, file), 'utf8'))
+      const name = CONTRACT_WORDS.has(fixture.name) ? null : fixture.name
+      return [name, fixture.response?.trace_id].filter((v) => typeof v === 'string')
     })
     const leaks = needles.filter((needle) => files.some((f) => f.content.includes(needle)))
     expect(leaks).toEqual([])
