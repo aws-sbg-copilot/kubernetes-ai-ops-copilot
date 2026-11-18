@@ -1,0 +1,19 @@
+{
+  "name": "chat_error_429",
+  "http_status": 429,
+  "request": {
+    "question": "현재 Pod 목록과 상태를 알려줘.",
+    "namespace": "demo"
+  },
+  "response": {
+    "status": "error",
+    "answer": "다른 분석을 처리 중입니다. 잠시 후 다시 시도해주세요.",
+    "evidence": [],
+    "tool_calls": [],
+    "trace_id": "a15b6fbd-5e87-41c1-bc17-b856947cb217",
+    "error": {
+      "code": "TOO_MANY_REQUESTS",
+      "message": "다른 분석을 처리 중입니다. 잠시 후 다시 시도해주세요."
+    }
+  }
+}

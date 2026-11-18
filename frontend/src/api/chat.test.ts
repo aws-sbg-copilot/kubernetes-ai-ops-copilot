@@ -139,6 +139,7 @@ describe('응답 형식 오류 (2xx → invalid_response)', () => {
 describe('Agent 밖 HTTP 오류 (→ http_error, Agent 오류로 오인하지 않음)', () => {
   it.each([
     ['proxy_html_403', 403],
+    ['proxy_html_429', 429],
     ['proxy_html_502', 502],
     ['proxy_html_504', 504],
     ['proxy_empty_502', 502],
@@ -155,6 +156,13 @@ describe('Agent 밖 HTTP 오류 (→ http_error, Agent 오류로 오인하지 �
     expect(result.kind).toBe('http_error')
     expect(JSON.stringify(result)).not.toContain('FORBIDDEN_NAMESPACE')
     expect(result).not.toHaveProperty('response')
+  })
+
+  it('HTML 429는 TOO_MANY_REQUESTS로 꾸미지 않는다', async () => {
+    server.use(chatScenarioHandler('proxy_html_429'))
+    const result = await sendChat(REQUEST)
+    expect(result.kind).toBe('http_error')
+    expect(JSON.stringify(result)).not.toContain('TOO_MANY_REQUESTS')
   })
 
   it('계약 밖 JSON 오류 본문 (예: {"detail": ...}) → http_error', async () => {

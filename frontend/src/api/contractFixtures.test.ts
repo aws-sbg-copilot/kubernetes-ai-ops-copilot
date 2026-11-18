@@ -22,6 +22,7 @@ describe('계약 enum (docs/contracts.md 2장)', () => {
         'METHOD_NOT_ALLOWED',
         'UNSUPPORTED_MEDIA_TYPE',
         'VALIDATION_ERROR',
+        'TOO_MANY_REQUESTS',
         'INTERNAL_ERROR',
         'LLM_UNAVAILABLE',
         'MCP_UNAVAILABLE',
