@@ -2,10 +2,10 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: demo-web
-  namespace: {{ .Values.targetNamespace }}
+  namespace: {{ include "kubot.namespace" . }}
   labels:
     app.kubernetes.io/name: demo-web
-    app.kubernetes.io/part-of: {{ .Chart.Name }}
+    {{- include "kubot.labels" . | nindent 4 }}
 spec:
   replicas: 1
   selector:

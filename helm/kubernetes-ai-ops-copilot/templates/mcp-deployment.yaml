@@ -2,10 +2,10 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: kubernetes-mcp
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ include "kubot.namespace" . }}
   labels:
     app.kubernetes.io/name: kubernetes-mcp
-    app.kubernetes.io/part-of: {{ .Chart.Name }}
+    {{- include "kubot.labels" . | nindent 4 }}
 spec:
   replicas: 1
   selector:

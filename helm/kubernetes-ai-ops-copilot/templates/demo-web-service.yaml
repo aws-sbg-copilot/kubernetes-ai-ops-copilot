@@ -2,10 +2,10 @@ apiVersion: v1
 kind: Service
 metadata:
   name: demo-web
-  namespace: {{ .Values.targetNamespace }}
+  namespace: {{ include "kubot.namespace" . }}
   labels:
     app.kubernetes.io/name: demo-web
-    app.kubernetes.io/part-of: {{ .Chart.Name }}
+    {{- include "kubot.labels" . | nindent 4 }}
 spec:
   type: ClusterIP
   selector:

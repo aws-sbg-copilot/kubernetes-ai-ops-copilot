@@ -2,10 +2,10 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: demo-game
-  namespace: {{ .Values.targetNamespace }}
+  namespace: {{ include "kubot.namespace" . }}
   labels:
     app.kubernetes.io/name: demo-game
-    app.kubernetes.io/part-of: {{ .Chart.Name }}
+    {{- include "kubot.labels" . | nindent 4 }}
 spec:
   # 게임 상태가 프로세스 메모리에 있음. 2개 이상이면 서로 다른 맵이 되므로 1로 고정
   replicas: 1
