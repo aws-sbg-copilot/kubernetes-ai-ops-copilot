@@ -124,7 +124,7 @@ const connection = new GameConnection({
       const detail = offline ? "인터넷 연결이 돌아오면 다시 접속해요."
         : phase === "waiting" ? `${Math.ceil(delay / 1000)}초 후 다시 접속해요.` : "게임 서버에 다시 연결하고 있어요.";
       showResult("RECONNECTING", "연결이 끊겼어요.",
-        `${detail} 연결되면 같은 닉네임으로 새 게임을 시작해요. 종료 원인은 아직 확인되지 않았어요.`, false);
+        `${detail} 연결되면 저장된 개인 상태 복원을 시도해요. 종료 원인은 아직 확인되지 않았어요.`, false);
     }
   },
   onWelcome(data, { reconnected, nickname, socket: ws }) {
@@ -140,8 +140,8 @@ const connection = new GameConnection({
     $("leaders").replaceChildren(); $("player-count").textContent = "게임 상태 수신 중";
     document.body.classList.add("playing");
     resetInput(); status("서버 연결됨", "online"); canvas.focus();
-    if (reconnected) {
-      $("notice").textContent = "다시 연결됐어요. 새 게임을 시작해요.";
+    if (reconnected || data.resumed) {
+      $("notice").textContent = data.resumed ? "최근 저장한 크기와 위치를 복원했어요." : "다시 연결됐어요. 복구 정보가 없어 새 게임을 시작해요.";
       $("notice").hidden = false;
       noticeTimer = setTimeout(() => { $("notice").hidden = true; }, 4000);
     }

@@ -16,6 +16,8 @@
 
 **MCP의 JSON-RPC wrapper와 아래 프로젝트 Tool 데이터 payload는 별개의 계층**입니다. 서버와 클라이언트는 공식 Python MCP SDK v2를 사용합니다. 최신 프로토콜의 도구 발견 흐름과 이전 버전의 연결 차이는 SDK에 맡기며 수동 핸드셰이크 코드를 만들지 않습니다.
 
+CELLVERSE 게임의 별도 WebSocket(protocol 2) 계약은 [demo-app/README.md](../demo-app/README.md#게임-전용-통신-계약-protocol-2)를 따른다. 개인 상태 복원의 `join.resume_state`, `welcome.resumed`, `welcome.features.personal_resume`, `welcome/state.resume_state`는 게임 전용 선택 필드이며 Agent/MCP 계약과 무관하다. 데모용 브라우저 저장 상태의 형식·숫자 범위를 확인해 복원하며 월드·실험 메모리·Kubernetes 설정은 복원하지 않는다.
+
 ## 2. Frontend ↔ Agent API
 
 > **구현 상태 (2026-11-11):** core/exception/handlers.py에 공통 오류 처리를 구현하고 FastAPI에 연결했습니다. 아래 9종 오류 응답, 415 사전 검사, 추적 ID, 405 Allow 헤더, 5xx의 검증된 진행 기록 보존을 합성 Mock 테스트로 검증했습니다. 실제 LLM/MCP 및 Frontend 통합 검증은 별도입니다.

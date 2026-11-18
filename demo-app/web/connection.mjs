@@ -1,4 +1,30 @@
 const NICKNAME_KEY = "cellverse.nickname";
+const RESUME_KEY = "cellverse.personal.v2";
+const validState = (value) => value && typeof value === "object" &&
+  Array.isArray(value.cells) && value.cells.length <= 8 && JSON.stringify(value).length <= 768;
+
+// Tab-local storage prevents two ordinary tabs from sharing a live player.
+// Storage is optional: private mode/quota errors must never prevent gameplay.
+export function resumeStore(storage = () => globalThis.sessionStorage) {
+  let previous = null;
+  return {
+    load(address, name) {
+      try {
+        const raw = storage().getItem(RESUME_KEY);
+        if (!raw || raw.length > 2048) return null;
+        const saved = JSON.parse(raw);
+        return saved.address === address && saved.name === name && validState(saved.state) ? saved.state : null;
+      } catch { return null; }
+    },
+    save(address, name, state) {
+      if (!validState(state)) return;
+      const raw = JSON.stringify({ address, name, state });
+      if (raw === previous) return;
+      try { storage().setItem(RESUME_KEY, raw); previous = raw; } catch { /* optional */ }
+    },
+    clear() { previous = null; try { storage().removeItem(RESUME_KEY); } catch { /* optional */ } },
+  };
+}
 const FATAL_CODES = new Set([1002, 1003, 1007, 1008, 1009]);
 
 export function normalizeNickname(value) {
@@ -24,8 +50,8 @@ export class GameConnection {
     Socket = globalThis.WebSocket,
     setTimer = (callback, delay) => globalThis.setTimeout(callback, delay),
     clearTimer = (id) => globalThis.clearTimeout(id),
-    random = Math.random }) {
-    Object.assign(this, { url, onStatus, onWelcome, onState, online, Socket, setTimer, clearTimer, random });
+    random = Math.random, checkpoints = resumeStore() }) {
+    Object.assign(this, { url, onStatus, onWelcome, onState, online, Socket, setTimer, clearTimer, random, checkpoints });
     this.active = false;
     this.hadJoined = false;
     this.attempt = null;
@@ -37,6 +63,7 @@ export class GameConnection {
   start(nickname) {
     this.stop();
     this.nickname = nickname;
+    this.resumeRejected = false;
     this.active = true;
     this.hadJoined = false;
     this.retryCount = 0;
@@ -95,7 +122,10 @@ export class GameConnection {
       attempt.socket = this.socket = ws;
       ws.addEventListener("open", () => {
         if (this.attempt !== attempt) return;
-        ws.send(JSON.stringify({ type: "join", nickname: this.nickname }));
+        const message = { type: "join", nickname: this.nickname };
+        const state = !this.resumeRejected && this.checkpoints.load(address, this.nickname);
+        if (state) { message.resume_state = state; attempt.sentResume = true; }
+        ws.send(JSON.stringify(message));
       });
       ws.addEventListener("message", (event) => {
         if (this.attempt !== attempt) return;
@@ -110,8 +140,12 @@ export class GameConnection {
           const reconnected = this.hadJoined;
           attempt.welcomed = this.hadJoined = true;
           this.retryCount = 0;
+          attempt.resumeEnabled = data.features?.personal_resume === true;
+          if (attempt.resumeEnabled) this.checkpoints.save(address, this.nickname, data.resume_state);
+          else this.checkpoints.clear();
           this.onWelcome(data, { reconnected, nickname: this.nickname, socket: ws });
         } else if (data.type === "state" && attempt.welcomed) {
+          if (attempt.resumeEnabled) this.checkpoints.save(address, this.nickname, data.resume_state);
           this.onState(data);
         }
       });
@@ -126,6 +160,14 @@ export class GameConnection {
   fail(attempt, code = 1006) {
     if (this.attempt !== attempt) return;
     this.cancelAttempt();
+    // A previous server version may reject the optional join field. Retry once
+    // without it. The in-memory flag also bounds retries if storage clear fails.
+    if (!attempt.welcomed && attempt.sentResume && !this.resumeRejected && (code === 1008 || code === 1009)) {
+      this.resumeRejected = true;
+      this.checkpoints.clear();
+      void this.connect();
+      return;
+    }
     if (!this.hadJoined || FATAL_CODES.has(code)) {
       this.active = false;
       this.notify("failed", { code });
