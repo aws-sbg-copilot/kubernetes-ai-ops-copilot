@@ -101,4 +101,26 @@ describe('ChatInput', () => {
     expect(onSubmit).toHaveBeenCalledWith('pod 상태')
     expect(input).toHaveFocus()
   })
+
+  it('프롬프트에 namespace를 보여주고, 없으면 kubot:~$만 보여준다', () => {
+    const { unmount } = render(<ChatInput namespace="test-ns" onSubmit={vi.fn()} />)
+    expect(screen.getByText('test-ns@kubot:~$')).toBeInTheDocument()
+    unmount()
+    render(<ChatInput namespace={null} onSubmit={vi.fn()} />)
+    expect(screen.getByText('kubot:~$')).toBeInTheDocument()
+  })
+
+  it('sendBlockedHint가 있으면 입력은 되지만 전송되지 않고 안내를 보여준다', async () => {
+    const onSubmit = vi.fn()
+    const user = userEvent.setup()
+    render(<ChatInput namespace={null} sendBlockedHint="보낼 수 없어요" onSubmit={onSubmit} />)
+    const input = screen.getByRole('textbox', { name: '질문 입력' })
+
+    await user.type(input, 'backend Pod{Enter}')
+    expect(input).toBeEnabled()
+    expect(input).toHaveValue('backend Pod')
+    expect(screen.getByRole('button', { name: /run/ })).toBeDisabled()
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByTestId('input-hint')).toHaveTextContent('보낼 수 없어요')
+  })
 })

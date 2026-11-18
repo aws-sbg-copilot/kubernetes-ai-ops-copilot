@@ -3,17 +3,28 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { apiUrl } from '../lib/url'
 import { agentFixtures } from './fixtures'
 import { createHandlers, MOCK_TARGET_NAMESPACE } from './handlers'
-import { DEFAULT_SCENARIO, scenarioFromSearch, SYNTHETIC_SCENARIOS } from './scenarios'
+import {
+  CONFIG_SCENARIOS,
+  configScenarioFromSearch,
+  DEFAULT_CONFIG_SCENARIO,
+  DEFAULT_SCENARIO,
+  scenarioFromSearch,
+  SYNTHETIC_SCENARIOS,
+} from './scenarios'
 
 // 배포 base에서도 핸들러 경로가 apiUrl()과 같은지 확인한다.
 const BASE = '/container-1/'
 let scenario = DEFAULT_SCENARIO
-const server = setupServer(...createHandlers({ base: BASE, getScenario: () => scenario }))
+let configScenario = DEFAULT_CONFIG_SCENARIO
+const server = setupServer(
+  ...createHandlers({ base: BASE, getScenario: () => scenario, getConfigScenario: () => configScenario }),
+)
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 afterEach(() => {
   server.resetHandlers()
   scenario = DEFAULT_SCENARIO
+  configScenario = DEFAULT_CONFIG_SCENARIO
 })
 afterAll(() => server.close())
 
@@ -29,6 +40,31 @@ describe('MSW handlers (base /container-1/)', () => {
     const res = await fetch(apiUrl('config', BASE))
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ target_namespace: MOCK_TARGET_NAMESPACE })
+  })
+
+  it.each([
+    ['error', 502, 'text/html'],
+    ['forbidden', 403, 'text/html'],
+    ['invalid', 200, 'application/json'],
+  ])('config 시나리오 %s → HTTP %d (%s)', async (name, status, contentType) => {
+    configScenario = name
+    const res = await fetch(apiUrl('config', BASE))
+    expect(res.status).toBe(status)
+    expect(res.headers.get('Content-Type')).toContain(contentType)
+  })
+
+  it('config 시나리오 network → 연결 실패', async () => {
+    configScenario = 'network'
+    await expect(fetch(apiUrl('config', BASE))).rejects.toThrow()
+  })
+
+  it('알 수 없는 config 시나리오는 경고 후 ok로 응답한다', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    configScenario = 'nope'
+    const res = await fetch(apiUrl('config', BASE))
+    expect(await res.json()).toEqual({ target_namespace: MOCK_TARGET_NAMESPACE })
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('nope'))
+    warn.mockRestore()
   })
 
   it('시나리오를 지정하지 않으면 기본 fixture로 응답한다', async () => {
@@ -80,5 +116,23 @@ describe('시나리오', () => {
     ['?x=1&scenario=proxy_html_403', 'proxy_html_403'],
   ])('scenarioFromSearch(%j) → %s', (search, expected) => {
     expect(scenarioFromSearch(search)).toBe(expected)
+  })
+})
+
+describe('config 시나리오', () => {
+  it('기본은 ok이고 목록에 있다', () => {
+    expect(DEFAULT_CONFIG_SCENARIO).toBe('ok')
+    expect(Object.keys(CONFIG_SCENARIOS).sort()).toEqual(
+      ['error', 'forbidden', 'invalid', 'network', 'ok', 'slow'].sort(),
+    )
+  })
+
+  it.each([
+    ['', 'ok'],
+    ['?config=', 'ok'],
+    ['?config=forbidden', 'forbidden'],
+    ['?scenario=chat_error_504&config=error', 'error'],
+  ])('configScenarioFromSearch(%j) → %s', (search, expected) => {
+    expect(configScenarioFromSearch(search)).toBe(expected)
   })
 })

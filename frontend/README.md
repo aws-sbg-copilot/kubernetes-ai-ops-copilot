@@ -81,10 +81,32 @@ BASE_PATH=/container-1/ npm run dev:mock   # http://localhost:5173/container-1/
     | `html_200` | 200 + HTML | `invalid_response` (`content_type`) |
     | `network_error` | 연결 실패 | `network` |
     | `no_response` | 응답 없음 (70초 뒤 timeout) | `timeout` |
-- `GET /api/config`는 합성 값 `{"target_namespace": "demo"}`를 돌려줍니다.
+- **config 시나리오 전환:** `GET /api/config`는 `?config=<이름>`으로 바꿉니다. `?scenario=`와 함께 쓸 수 있습니다(예: `?config=slow&scenario=chat_error_504`). config는 페이지를 열 때 조회하므로 주소를 바꾼 뒤 **새로고침**합니다.
+
+    | 이름 | 응답 | 화면 |
+    | --- | --- | --- |
+    | `ok` (기본) | 200 `{"target_namespace": "demo"}` (합성 값) | `namespace: demo`, 전송 가능 |
+    | `slow` | 3초 뒤 `ok`와 같은 응답 | 조회 중 → 성공 (로딩 화면 확인용) |
+    | `error` | Nginx식 HTML 502 | 실패 + 다시 시도 |
+    | `network` | 연결 실패 | 실패 + 다시 시도 |
+    | `invalid` | 200 `{"target_namespace": "   "}` | 실패 + 다시 시도 |
+    | `forbidden` | Nginx식 HTML 403 | 실패 박스, 다시 시도 없음 (공개 모드 화면은 이슈 13) |
 - Mock 응답에는 실제처럼 짧은 지연이 들어가 로딩 화면을 볼 수 있습니다.
 - **프로덕션 빌드에는 포함되지 않습니다.** `src/mocks/`는 `main.tsx`의 `DEV && VITE_API_MOCK` 조건 안에서만 dynamic import되고, 워커 파일(`mockServiceWorker.js`)은 `public/`에 두지 않고 개발 서버 플러그인(`vite.config.ts`)이 `${base}mockServiceWorker.js`로 제공합니다. `tests/distNoMock.test.ts`가 빌드 결과를 검사합니다.
 - 브라우저에 이전 워커가 남아 Mock이 계속 응답하면 개발자 도구 → Application → Service Workers에서 Unregister합니다.
+
+### 분석 대상 Namespace (`src/api/config.ts`, `src/hooks/useNamespaceConfig.ts`)
+
+페이지를 열면 맨 처음 `GET {base}api/config`를 호출해 `target_namespace`를 State에 둡니다. **Namespace 값은 앱 코드에 없습니다**(`tests/noNamespaceLiteral.test.ts`). 실패해도 `demo`·`default` 같은 기본값으로 대체하지 않습니다.
+
+| 상태 | 조건 | 화면 | 전송 |
+| --- | --- | --- | --- |
+| `loading` | 첫 조회·재조회 중 | `namespace: 확인 중...`, `⠹ Namespace 확인 중...` | 불가 (입력은 가능) |
+| `ready` | 200 + JSON + `target_namespace`가 비어 있지 않고 공백만도 아닌 문자열 | `namespace: <받은 값>`, `<값>@kubot:~$` | 가능 |
+| `error` | non-2xx·HTML·Content-Type 불일치·파싱 실패·잘못된 값·네트워크·타임아웃(10초) | `Namespace 정보를 불러올 수 없습니다.` + `↻ 다시 시도` | 불가 |
+| `forbidden` | 403 (공개 listener 차단) | 실패 박스, 다시 시도 없음 | 불가 |
+
+헤더의 `namespace:` 칩은 정보 표시용이며 선택·변경할 수 없습니다. 보조기술과 툴팁에는 `Current Namespace: <값>`으로 읽힙니다. 받은 값을 `/api/chat` 요청에 넣는 것은 이슈 8에서 연결합니다.
 
 ### `/api/chat` 호출 결과 (`src/api/chat.ts`)
 

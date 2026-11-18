@@ -44,6 +44,35 @@ export const SYNTHETIC_SCENARIOS: Record<string, () => Response | Promise<Respon
   },
 }
 
+// ---- GET /api/config 시나리오 (주소의 ?config=이름) ----
+
+// 합성 값. 실제 클러스터 Namespace가 아니며 Mock·테스트 데이터에만 있다(앱 코드에는 Namespace 값을 두지 않는다).
+export const MOCK_TARGET_NAMESPACE = 'demo'
+
+// slow 시나리오의 지연. 로딩 화면("Namespace 확인 중...")을 눈으로 확인하기 위한 값이다.
+export const MOCK_CONFIG_SLOW_MS = 3000
+
+export const CONFIG_SCENARIOS: Record<string, () => Response | Promise<Response>> = {
+  ok: () => HttpResponse.json({ target_namespace: MOCK_TARGET_NAMESPACE }),
+  slow: async () => {
+    await delay(MOCK_CONFIG_SLOW_MS)
+    return HttpResponse.json({ target_namespace: MOCK_TARGET_NAMESPACE })
+  },
+  error: () => proxyHtml(502, 'Bad Gateway'), // Agent가 떠 있지 않음 등
+  forbidden: () => proxyHtml(403, 'Forbidden'), // 공개 listener의 Nginx 차단
+  invalid: () => HttpResponse.json({ target_namespace: '   ' }), // 200인데 값이 무효
+  network: () => HttpResponse.error(),
+}
+
+export const DEFAULT_CONFIG_SCENARIO = 'ok'
+
+/** 페이지 주소의 ?config=이름 을 읽는다. 없으면 DEFAULT_CONFIG_SCENARIO */
+export function configScenarioFromSearch(search: string): string {
+  return new URLSearchParams(search).get('config')?.trim() || DEFAULT_CONFIG_SCENARIO
+}
+
+// ---- POST /api/chat 시나리오 (주소의 ?scenario=이름) ----
+
 // 시나리오를 지정하지 않으면 대표 시나리오(OOMKilled)를 쓴다.
 export const DEFAULT_SCENARIO = 'oomkilled_diagnosis'
 

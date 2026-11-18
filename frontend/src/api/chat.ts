@@ -11,6 +11,7 @@
 //   aborted          호출한 쪽이 signal로 취소 (화면 이동 등). 오류로 표시하지 않아도 된다.
 
 import { apiUrl } from '../lib/url'
+import { fetchText, isJsonContentType, parseJson } from './http'
 import type { AnalysisChatResponse, ChatRequest, ErrorChatResponse } from './types'
 import { validateChatResponse } from './validate'
 
@@ -50,24 +51,8 @@ export interface SendChatOptions {
   timeoutMs?: number
 }
 
-/** 'application/json', 'application/json; charset=utf-8' 등. 대소문자 무시. */
-export function isJsonContentType(contentType: string | null): boolean {
-  if (!contentType) return false
-  return contentType.split(';')[0].trim().toLowerCase() === 'application/json'
-}
-
 function preview(text: string): string {
   return text.length > BODY_PREVIEW_LIMIT ? `${text.slice(0, BODY_PREVIEW_LIMIT)}…` : text
-}
-
-type ParsedBody = { ok: true; value: unknown } | { ok: false }
-
-function parseJson(text: string): ParsedBody {
-  try {
-    return { ok: true, value: JSON.parse(text) as unknown }
-  } catch {
-    return { ok: false }
-  }
 }
 
 function classify(httpStatus: number, headers: Headers, text: string): ChatResult {
@@ -131,35 +116,15 @@ function classify(httpStatus: number, headers: Headers, text: string): ChatResul
  * URL은 apiUrl('chat') (로컬 /api/chat, 배포 {base}api/chat)이다.
  */
 export async function sendChat(request: ChatRequest, options: SendChatOptions = {}): Promise<ChatResult> {
-  const { signal: callerSignal, timeoutMs = CHAT_TIMEOUT_MS } = options
-  if (callerSignal?.aborted) return { kind: 'aborted' }
-
-  // 취소 원인을 오류 이름이 아니라 플래그로 구분한다(브라우저마다 AbortError 형태가 다를 수 있음).
-  const controller = new AbortController()
-  let timedOut = false
-  const timer = setTimeout(() => {
-    timedOut = true
-    controller.abort()
-  }, timeoutMs)
-  const onCallerAbort = () => controller.abort()
-  callerSignal?.addEventListener('abort', onCallerAbort, { once: true })
-
-  try {
-    const response = await fetch(apiUrl('chat'), {
+  const result = await fetchText(
+    apiUrl('chat'),
+    {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(request),
-      signal: controller.signal,
-    })
-    // 본문까지 받아야 끝난다. 본문을 받는 도중의 timeout·끊김도 아래 catch에서 구분한다.
-    const text = await response.text()
-    return classify(response.status, response.headers, text)
-  } catch {
-    if (timedOut) return { kind: 'timeout', timeoutMs }
-    if (callerSignal?.aborted) return { kind: 'aborted' }
-    return { kind: 'network' }
-  } finally {
-    clearTimeout(timer)
-    callerSignal?.removeEventListener('abort', onCallerAbort)
-  }
+    },
+    { signal: options.signal, timeoutMs: options.timeoutMs ?? CHAT_TIMEOUT_MS },
+  )
+  if (result.kind !== 'response') return result
+  return classify(result.status, result.headers, result.text)
 }

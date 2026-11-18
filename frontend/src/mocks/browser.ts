@@ -4,7 +4,7 @@
 
 import { setupWorker } from 'msw/browser'
 import { createHandlers } from './handlers'
-import { scenarioFromSearch } from './scenarios'
+import { configScenarioFromSearch, scenarioFromSearch } from './scenarios'
 
 export async function startMockWorker(): Promise<void> {
   const base = import.meta.env.BASE_URL
@@ -13,6 +13,7 @@ export async function startMockWorker(): Promise<void> {
       base,
       // 요청할 때마다 현재 주소의 ?scenario= 를 읽는다. 주소만 바꾸고 다시 질문하면 된다.
       getScenario: () => scenarioFromSearch(window.location.search),
+      getConfigScenario: () => configScenarioFromSearch(window.location.search),
       latency: true,
     }),
   )
@@ -21,6 +22,6 @@ export async function startMockWorker(): Promise<void> {
     onUnhandledRequest: 'bypass', // 폰트·자산 등 /api가 아닌 요청은 그대로 통과
   })
   console.info(
-    '[mock] MSW 사용 중. 주소에 ?scenario=<fixture 이름>을 붙여 시나리오를 바꿉니다 (README "Mock API" 참고).',
+    '[mock] MSW 사용 중. 주소에 ?scenario=<fixture 이름>, ?config=<ok|slow|error|forbidden|invalid|network>를 붙여 시나리오를 바꿉니다 (README "Mock API" 참고).',
   )
 }

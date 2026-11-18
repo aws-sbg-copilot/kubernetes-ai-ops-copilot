@@ -5,27 +5,33 @@ import MessageList, { type Message } from './components/chat/MessageList'
 import AppShell from './components/layout/AppShell'
 import Header from './components/layout/Header'
 import StatusBar from './components/layout/StatusBar'
+import { useNamespaceConfig } from './hooks/useNamespaceConfig'
+import { sendBlockedHint } from './lib/namespaceDisplay'
 
 export default function App() {
-  // 이슈 7에서 GET /api/config 값으로 교체한다
-  const namespace: string | null = null
+  // 분석 대상 Namespace는 GET /api/config 응답에서만 온다. 조회 성공(ready) 전에는 전송할 수 없다.
+  const { config, canSend, retry } = useNamespaceConfig()
+  const namespace = config.status === 'ready' ? config.namespace : null
 
   const [messages, setMessages] = useState<Message[]>([])
   const nextId = useRef(1)
 
   function handleSubmit(question: string) {
+    if (!canSend) return
     setMessages((prev) => [...prev, { id: nextId.current++, question }])
-    // 실제 /api/chat 호출은 이슈 8
+    // 실제 /api/chat 호출(namespace 포함)은 이슈 8
   }
 
   return (
     <AppShell
-      header={<Header namespace={namespace} />}
-      input={<ChatInput namespace={namespace} onSubmit={handleSubmit} />}
-      footer={<StatusBar namespace={namespace} />}
+      header={<Header config={config} />}
+      input={
+        <ChatInput namespace={namespace} sendBlockedHint={sendBlockedHint(config)} onSubmit={handleSubmit} />
+      }
+      footer={<StatusBar config={config} />}
     >
       {messages.length === 0 ? (
-        <IdleIntro namespace={namespace} />
+        <IdleIntro config={config} onRetryConfig={retry} />
       ) : (
         <MessageList namespace={namespace} messages={messages} />
       )}

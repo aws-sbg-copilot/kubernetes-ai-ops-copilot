@@ -12,7 +12,10 @@ import { checkQuestion, MAX_QUESTION_LENGTH } from '../../lib/question'
 
 interface ChatInputProps {
   namespace: string | null
-  disabled?: boolean // 이슈 7, 8에서 사용
+  disabled?: boolean // 이슈 8에서 사용 (질문 처리 중 입력 잠금)
+  // 전송을 막는 이유. 값이 있으면 입력은 되지만 실행할 수 없고, 입력창 아래에 이 문구를 보여준다.
+  // 예: Namespace 조회 전·실패 (시안 p.1·p.2)
+  sendBlockedHint?: string | null
   onSubmit: (question: string) => void
 }
 
@@ -23,7 +26,12 @@ const EMPTY_HINT = `${BASE_HINT} · 비어 있거나 공백만 있으면 실행 
 const CARET_EMPTY_WIDTH = 9
 const CARET_TOP_OFFSET = 3
 
-export default function ChatInput({ namespace, disabled = false, onSubmit }: ChatInputProps) {
+export default function ChatInput({
+  namespace,
+  disabled = false,
+  sendBlockedHint = null,
+  onSubmit,
+}: ChatInputProps) {
   const [value, setValue] = useState('')
   const [selection, setSelection] = useState({ start: 0, end: 0 })
   const [composition, setComposition] = useState<Composition | null>(null)
@@ -36,7 +44,7 @@ export default function ChatInput({ namespace, disabled = false, onSubmit }: Cha
   const inputId = useId()
 
   const check = checkQuestion(value)
-  const canSubmit = check.canSubmit && !disabled
+  const canSubmit = check.canSubmit && !disabled && !sendBlockedHint
 
   const caret = getCaretBlock(
     value,
@@ -118,7 +126,7 @@ export default function ChatInput({ namespace, disabled = false, onSubmit }: Cha
     >
       <div className="flex flex-wrap items-start gap-3">
         <label htmlFor={inputId} className="leading-6 font-semibold whitespace-nowrap text-k-green">
-          {namespace ?? '…'}@kubot:~$
+          {namespace ? `${namespace}@kubot:~$` : 'kubot:~$'}
         </label>
         <div className="relative min-w-0 flex-[1_1_280px] overflow-hidden">
           <textarea
@@ -188,7 +196,9 @@ export default function ChatInput({ namespace, disabled = false, onSubmit }: Cha
           </button>
         </div>
       </div>
-      <span className="text-[12px] text-k-muted">{check.length === 0 ? EMPTY_HINT : BASE_HINT}</span>
+      <span data-testid="input-hint" className="text-[12px] text-k-muted">
+        {sendBlockedHint ?? (check.length === 0 ? EMPTY_HINT : BASE_HINT)}
+      </span>
     </form>
   )
 }
