@@ -154,7 +154,7 @@ jobs:
       - run: npm run build
 
       - name: Docker build (no push)
-        run: docker build -t copilot-frontend:ci .
+        run: docker build --build-arg BASE_PATH=/container-1/ -t copilot-frontend:ci .
 
   demo-app:
     needs: changes
