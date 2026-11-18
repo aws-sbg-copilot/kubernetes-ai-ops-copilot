@@ -91,9 +91,11 @@ Makefile은 아직 없습니다. 필수 목표는 build/load/lint/deploy/test/cl
 
 ## 컨테이너 실행과 배포
 
+데모 배포·연동 담당자는 [Demo 팀원 인수인계 요약](demo-app/README.md#팀원-인수인계-요약)에서 포트·경로·환경변수·자원·역할별 확인 사항을 먼저 확인하세요.
+
 컴포넌트별 실제 실행 명령은 [Frontend](frontend/README.md), [Agent](agent-api/README.md), [MCP](kubernetes-mcp/README.md), [Demo](demo-app/README.md)를 참고합니다.
 
-**[배포 기준](docs/deployment.md)이 3·4주차 반영 기준입니다.** 예전 두 Namespace 배포 예시는 이 실습에 적용하지 않습니다. 현재 차트는 MCP 중심이며 전체 서비스·Nginx 경로/접근 제어·Makefile은 후속 구현 대상입니다. 제공 명령을 이미 동작하는 전체 시스템 절차로 해석하지 마세요.
+**[배포 기준](docs/deployment.md)이 3·4주차 반영 기준입니다.** 예전 두 Namespace 배포 예시는 이 실습에 적용하지 않습니다. 현재 차트에는 전체 컴포넌트와 `demo-api` 한 Pod·두 컨테이너 템플릿이 있습니다. 공개 Nginx 경로/접근 제어·배포용 env 연동·Makefile은 후속 구현 대상이며 전체 배포 성공은 미검증입니다. 제공 명령을 이미 동작하는 전체 시스템 절차로 해석하지 마세요.
 
 | 기준 | 채택한 설계 |
 | --- | --- |
@@ -107,7 +109,7 @@ Makefile은 아직 없습니다. 필수 목표는 build/load/lint/deploy/test/cl
 
 EKS는 제공 kubeconfig로 접속합니다. Namespace/Quota/LimitRange는 운영진 관리이며 수정하지 않습니다. 현재 HTTP ALB에 AI를 공개하지 않고, 공개AI가 평가에 필요하면 TLS/접근보호와 인정 범위를 운영진과 해결합니다.
 
-실제 작업 전 `git status --short`, `kubectl config current-context`로 대상을 확인합니다. 다음은 **클러스터를 변경하지 않는** 차트 검토 예시입니다. 현재 MCP 차트가 렌더링되어도 전체 배포 기준 충족을 의미하지 않습니다.
+실제 작업 전 `git status --short`, `kubectl config current-context`로 대상을 확인합니다. 다음은 **클러스터를 변경하지 않는** 차트 검토 예시입니다. 차트가 렌더링되어도 전체 배포 기준 충족을 의미하지 않습니다.
 
 ```bash
 helm lint ./helm/kubernetes-ai-ops-copilot -f ./helm/values-local.yaml
