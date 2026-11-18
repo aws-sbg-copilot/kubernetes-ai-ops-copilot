@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { GameConnection, loadNickname, normalizeNickname, saveNickname } from "../web/connection.mjs";
+import { GameConnection, loadNickname, normalizeNickname, saveNickname, resumeStore } from "../web/connection.mjs";
 import { loadWebsocketAddress } from "../web/urls.mjs";
 
 // Only fake sockets and clocks: no server, browser or real network required.
@@ -250,4 +250,74 @@ test("nickname storage normalizes valid names and tolerates blocked storage", ()
   assert.doesNotThrow(() => saveNickname("세포", blocked));
   assert.equal(loadNickname(blocked), "");
   assert.equal(normalizeNickname("🟢".repeat(16)), "🟢".repeat(16));
+});
+
+
+function checkpointMemory() {
+  const items = new Map();
+  return resumeStore(() => ({ getItem: (key) => items.get(key),
+    setItem: (key, value) => items.set(key, value), removeItem: (key) => items.delete(key) }));
+}
+const personal = (mass) => ({ color: "cyan", cells: [[500, 600, mass, 0]] });
+const resumableWelcome = (state, resumed = false) => ({ ...welcome(),
+  features: { personal_resume: true }, resume_state: state, resumed });
+
+test("personal state survives reconnect and page reload in the same tab", async () => {
+  const checkpoints = checkpointMemory();
+  const h = harness({ checkpoints });
+  h.connection.start("세포"); await settle(); h.sockets[0].emit("open");
+  h.sockets[0].message(resumableWelcome(personal(100)));
+  h.sockets[0].message({ type: "state", resume_state: personal(1200) });
+  h.sockets[0].emit("close", { code: 1006 }); await h.fireTimer(); h.sockets[1].emit("open");
+  assert.deepEqual(h.sockets[1].sent[0].resume_state, personal(1200));
+  h.sockets[0].message({ type: "state", resume_state: personal(1) });
+  h.sockets[1].message(resumableWelcome(personal(1200), true)); h.connection.stop();
+  const reload = harness({ checkpoints }); reload.connection.start("세포"); await settle();
+  reload.sockets[0].emit("open");
+  assert.deepEqual(reload.sockets[0].sent[0].resume_state, personal(1200)); reload.connection.stop();
+});
+
+test("personal state is scoped to nickname and websocket address", () => {
+  const store = checkpointMemory(); store.save("ws://a/ws", "alpha", personal(100));
+  assert.deepEqual(store.load("ws://a/ws", "alpha"), personal(100));
+  assert.equal(store.load("ws://b/ws", "alpha"), null);
+  assert.equal(store.load("ws://a/ws", "beta"), null);
+  store.save("ws://a/ws", "alpha", "old-signed-token");
+  assert.deepEqual(store.load("ws://a/ws", "alpha"), personal(100));
+  store.clear(); assert.equal(store.load("ws://a/ws", "alpha"), null);
+});
+
+test("storage errors do not interrupt gameplay", async () => {
+  const checkpoints = resumeStore(() => { throw new Error("blocked"); });
+  const h = harness({ checkpoints }); await h.join();
+  h.sockets[0].message({ type: "state", resume_state: personal(100) });
+  assert.equal(h.states.length, 1); h.connection.stop();
+});
+
+test("legacy server rejection retries once without optional state", async () => {
+  const checkpoints = checkpointMemory(); checkpoints.save("ws://game.test/ws", "세포", personal(100));
+  const h = harness({ checkpoints }); h.connection.start("세포"); await settle();
+  h.sockets[0].emit("open"); assert.deepEqual(h.sockets[0].sent[0].resume_state, personal(100));
+  h.sockets[0].emit("close", { code: 1008 }); await settle();
+  h.sockets[1].emit("open"); assert.deepEqual(h.sockets[1].sent[0], { type: "join", nickname: "세포" });
+  h.sockets[1].emit("close", { code: 1008 });
+  assert.equal(h.statuses.at(-1).phase, "failed"); assert.equal(h.sockets.length, 2);
+});
+
+test("fresh welcome replaces state; a legacy welcome clears it", async () => {
+  const checkpoints = checkpointMemory(); checkpoints.save("ws://game.test/ws", "세포", personal(200));
+  const h = harness({ checkpoints }); h.connection.start("세포"); await settle();
+  h.sockets[0].emit("open"); h.sockets[0].message(resumableWelcome(personal(100), false));
+  assert.deepEqual(checkpoints.load("ws://game.test/ws", "세포"), personal(100));
+  h.sockets[0].emit("close", { code: 1006 }); await h.fireTimer(); h.sockets[1].message(welcome());
+  assert.equal(checkpoints.load("ws://game.test/ws", "세포"), null); h.connection.stop();
+});
+
+test("legacy fallback stays bounded even if clearing storage fails", async () => {
+  const h = harness({ checkpoints: { load: () => personal(100), save() {}, clear() {} } });
+  h.connection.start("세포"); await settle(); h.sockets[0].emit("open");
+  h.sockets[0].emit("close", { code: 1009 }); await settle(); h.sockets[1].emit("open");
+  assert.equal(h.sockets[1].sent[0].resume_state, undefined);
+  h.sockets[1].emit("close", { code: 1009 }); await settle();
+  assert.equal(h.sockets.length, 2); assert.equal(h.statuses.at(-1).phase, "failed");
 });

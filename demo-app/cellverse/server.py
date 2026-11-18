@@ -11,13 +11,15 @@ from dataclasses import dataclass, field
 import anyio
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
-from .game import Game
+from .game import Game, nickname
 from .memory import PlayerMemory, validate_player_memory_mib
 from .telemetry import MemoryReader
+from .resume import checkpoint, parse_checkpoint, restore_player
 
 # Inherit Uvicorn's console handler so INFO evidence appears in container logs.
 logger = logging.getLogger("uvicorn.error.cellverse")
 MAX_MESSAGE_BYTES = 512
+MAX_JOIN_BYTES = 1024
 
 
 @dataclass(frozen=True)
@@ -55,15 +57,22 @@ class Settings:
 class Session:
     socket: WebSocket
     player_id: str | None = None
+    checkpoint: dict | None = None
+    checkpoint_at: float = 0
+    checkpoint_alive: bool | None = None
     outgoing: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(maxsize=1))
 
 
-def decode_message(text: str) -> dict:
-    if len(text.encode("utf-8")) > MAX_MESSAGE_BYTES:
+def decode_message(text: str, *, joining=False) -> dict:
+    size = len(text.encode("utf-8"))
+    if size > (MAX_JOIN_BYTES if joining else MAX_MESSAGE_BYTES):
         raise ValueError("Message too large")
     message = json.loads(text)
     if not isinstance(message, dict):
         raise ValueError("Expected object")
+    if size > MAX_MESSAGE_BYTES and not (joining and set(message) == {"type", "nickname", "resume_state"}
+                                          and message.get("type") == "join"):
+        raise ValueError("Message too large")
     return message
 
 
@@ -97,13 +106,18 @@ def create_app(settings: Settings | None = None, game: Game | None = None,
                 continue
             snapshot = game.snapshot(now)
             snapshot["telemetry"] = telemetry
-            payload = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))
             for session in tuple(sessions.values()):
                 if session.player_id is None:
                     continue
                 if session.outgoing.full():
                     session.outgoing.get_nowait()
-                session.outgoing.put_nowait(payload)
+                player = game.players[session.player_id]
+                if now >= session.checkpoint_at or session.checkpoint_alive != player.alive:
+                    session.checkpoint = checkpoint(player, now=now)
+                    session.checkpoint_at, session.checkpoint_alive = now + 1, player.alive
+                outgoing = json.dumps({**snapshot, "resume_state": session.checkpoint},
+                                      ensure_ascii=False, separators=(",", ":"))
+                session.outgoing.put_nowait(outgoing)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -174,10 +188,15 @@ def create_app(settings: Settings | None = None, game: Game | None = None,
         tasks = []
         try:
             raw = await asyncio.wait_for(socket.receive_text(), timeout=5)
-            message = decode_message(raw)
-            if set(message) != {"type", "nickname"} or message["type"] != "join":
+            message = decode_message(raw, joining=True)
+            if (not {"type", "nickname"} <= set(message)
+                or set(message) - {"type", "nickname", "resume_state"} or message["type"] != "join"):
                 raise ValueError("Join first")
-            player = game.join(message["nickname"])
+            name = nickname(message["nickname"])
+            saved = parse_checkpoint(message.get("resume_state"))
+            player = game.join(name)
+            if saved:
+                restore_player(game, player, saved)
             session.player_id = player.id
             # Log before touching pages: an actual kernel OOM kill cannot run
             # Python exception handlers or reliably produce a final log line.
@@ -192,9 +211,13 @@ def create_app(settings: Settings | None = None, game: Game | None = None,
                 return
             logger.info("player_join players=%d experiment_buffers=%d experiment_bytes=%d",
                         len(game.players), player_memory.count, player_memory.allocated_bytes)
-            await asyncio.wait_for(socket.send_json({"type": "welcome", "id": player.id,
-                                                    "protocol": 2,
-                                                    "features": {"dev_growth": settings.dev_mode}}), timeout=2)
+            session.checkpoint = checkpoint(player)
+            session.checkpoint_at = time.monotonic() + 1
+            session.checkpoint_alive = player.alive
+            welcome = {"type": "welcome", "id": player.id, "protocol": 2,
+                       "resumed": saved is not None, "resume_state": session.checkpoint,
+                       "features": {"dev_growth": settings.dev_mode, "personal_resume": True}}
+            await asyncio.wait_for(socket.send_json(welcome), timeout=2)
             tasks = [asyncio.create_task(receive(session)), asyncio.create_task(send(session))]
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in done:
