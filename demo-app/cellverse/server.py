@@ -12,8 +12,11 @@ import anyio
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from .game import Game
+from .memory import PlayerMemory, validate_player_memory_mib
+from .telemetry import MemoryReader
 
-logger = logging.getLogger("cellverse")
+# Inherit Uvicorn's console handler so INFO evidence appears in container logs.
+logger = logging.getLogger("uvicorn.error.cellverse")
 MAX_MESSAGE_BYTES = 512
 
 
@@ -22,22 +25,29 @@ class Settings:
     allowed_origins: tuple[str, ...] = ("http://localhost:8080", "http://127.0.0.1:8080")
     max_players: int = 32
     dev_mode: bool = False
+    player_memory_mib: int = 0
 
     def __post_init__(self):
         if not 2 <= self.max_players <= 64:
             raise ValueError("CELLVERSE_MAX_PLAYERS must be between 2 and 64")
+        validate_player_memory_mib(self.player_memory_mib)
 
     @classmethod
     def from_env(cls):
         dev_mode = os.getenv("CELLVERSE_DEV_MODE", "0")
         if dev_mode not in ("0", "1"):
             raise ValueError("CELLVERSE_DEV_MODE must be 0 or 1")
+        try:
+            player_memory_mib = int(os.getenv("CELLVERSE_PLAYER_MEMORY_MIB", "0"))
+        except ValueError:
+            raise ValueError("CELLVERSE_PLAYER_MEMORY_MIB must be an integer between 0 and 64") from None
         return cls(
             allowed_origins=tuple(s.strip() for s in os.getenv(
                 "CELLVERSE_ALLOWED_ORIGINS", "http://localhost:8080,http://127.0.0.1:8080"
             ).split(",") if s.strip()),
             max_players=int(os.getenv("CELLVERSE_MAX_PLAYERS", "32")),
             dev_mode=dev_mode == "1",
+            player_memory_mib=player_memory_mib,
         )
 
 
@@ -57,10 +67,24 @@ def decode_message(text: str) -> dict:
     return message
 
 
-def create_app(settings: Settings | None = None, game: Game | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, game: Game | None = None,
+               memory_reader: MemoryReader | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     game = game or Game()
     sessions: dict[int, Session] = {}
+    player_memory = PlayerMemory(settings.player_memory_mib)
+    memory_reader = memory_reader or MemoryReader()
+    telemetry = None
+
+    async def sample_memory():
+        nonlocal telemetry
+        while True:
+            # The macOS fallback launches ps; keep sampling off the game loop.
+            sample = await asyncio.to_thread(memory_reader.sample)
+            telemetry = {**sample, "players": len(game.players),
+                         "experiment_bytes": player_memory.allocated_bytes,
+                         "per_player_bytes": player_memory.bytes_per_player}
+            await asyncio.sleep(1)
 
     async def simulate():
         previous = time.monotonic()
@@ -71,7 +95,9 @@ def create_app(settings: Settings | None = None, game: Game | None = None) -> Fa
             previous = now
             if game.tick % 2:
                 continue
-            payload = json.dumps(game.snapshot(now), ensure_ascii=False, separators=(",", ":"))
+            snapshot = game.snapshot(now)
+            snapshot["telemetry"] = telemetry
+            payload = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))
             for session in tuple(sessions.values()):
                 if session.player_id is None:
                     continue
@@ -82,13 +108,22 @@ def create_app(settings: Settings | None = None, game: Game | None = None) -> Fa
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         task = asyncio.create_task(simulate())
-        yield
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
+        memory_task = asyncio.create_task(sample_memory())
+        logger.info("memory_experiment per_player_mib=%d max_players=%d enabled=%s",
+                    settings.player_memory_mib, settings.max_players, settings.player_memory_mib > 0)
+        try:
+            yield
+        finally:
+            task.cancel()
+            memory_task.cancel()
+            try:
+                await asyncio.gather(task, memory_task, return_exceptions=True)
+            finally:
+                player_memory.close()
 
     app = FastAPI(title="CELLVERSE game server", lifespan=lifespan)
     app.state.game = game
+    app.state.player_memory = player_memory
 
     @app.get("/healthz")
     async def health():
@@ -144,7 +179,19 @@ def create_app(settings: Settings | None = None, game: Game | None = None) -> Fa
                 raise ValueError("Join first")
             player = game.join(message["nickname"])
             session.player_id = player.id
-            logger.info("player_join players=%d", len(game.players))
+            # Log before touching pages: an actual kernel OOM kill cannot run
+            # Python exception handlers or reliably produce a final log line.
+            logger.info("player_memory_allocating players=%d per_player_mib=%d experiment_bytes=%d",
+                        len(game.players), settings.player_memory_mib, player_memory.allocated_bytes)
+            try:
+                player_memory.allocate(player.id)
+            except (MemoryError, OSError):
+                logger.warning("player_memory_allocation_failed players=%d per_player_mib=%d",
+                               len(game.players), settings.player_memory_mib)
+                await socket.close(code=1013, reason="Memory allocation unavailable")
+                return
+            logger.info("player_join players=%d experiment_buffers=%d experiment_bytes=%d",
+                        len(game.players), player_memory.count, player_memory.allocated_bytes)
             await asyncio.wait_for(socket.send_json({"type": "welcome", "id": player.id,
                                                     "protocol": 2,
                                                     "features": {"dev_growth": settings.dev_mode}}), timeout=2)
@@ -163,8 +210,10 @@ def create_app(settings: Settings | None = None, game: Game | None = None) -> Fa
         finally:
             sessions.pop(id(socket), None)
             if session.player_id is not None:
+                player_memory.release(session.player_id)
                 game.remove(session.player_id)
-                logger.info("player_leave players=%d", len(game.players))
+                logger.info("player_leave players=%d experiment_buffers=%d experiment_bytes=%d",
+                            len(game.players), player_memory.count, player_memory.allocated_bytes)
             for task in tasks:
                 task.cancel()
             # ASGI servers/test clients may cancel the request during disconnect.
