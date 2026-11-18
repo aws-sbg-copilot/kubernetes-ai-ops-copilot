@@ -7,7 +7,8 @@ import { requestStateOf, type FinishedResult, type FinishedState, type RequestSt
 // - 질문-결과 쌍(turn)을 React state에만 쌓는다. 이전 문맥은 API로 보내지 않는다(요청 body는 question·namespace뿐).
 // - 동시에 1요청만: ref로 즉시 잠근다. state만 보면 같은 순간의 연타가 둘 다 idle로 보일 수 있다.
 // - 경과 시간은 프론트에서 측정한다 (Date.now 기준, 결과 도착 시 고정).
-// - 오류로 끝나면 그 질문을 입력창에 다시 채운다(draft). 오류별 화면·재시도는 이슈 9.
+// - 오류로 끝나면 그 질문을 입력창에 다시 채운다(draft). 오류별 안내·재시도 버튼은 ErrorNotice(FE-09).
+// - 자동 재시도는 하지 않는다. 재시도는 사용자가 버튼으로 같은 질문을 submit하는 것이다.
 // - 화면이 사라지면(unmount) 진행 중 요청을 취소한다.
 
 // namespace는 그 질문을 보낼 때 쓴 값 (프롬프트 표시용)
@@ -34,14 +35,25 @@ export interface UseChat {
   draft: Draft
   /** 요청을 시작했으면 true. 이미 요청 중이면 아무것도 하지 않고 false */
   submit: (request: ChatRequest) => boolean
+  /** 입력창을 비운다 (다시 시도로 같은 질문을 보냈을 때) */
+  clearDraft: () => void
 }
 
-export function useChat(): UseChat {
+export interface UseChatOptions {
+  /** 공개 listener 403(public_disabled)을 받았을 때. 공개 안내 화면으로 전환하는 데 쓴다. */
+  onPublicDisabled?: () => void
+}
+
+export function useChat({ onPublicDisabled }: UseChatOptions = {}): UseChat {
   const [turns, setTurns] = useState<Turn[]>([])
   const [draft, setDraft] = useState<Draft>({ key: 0, text: '' })
   const inFlight = useRef(false)
   const controllerRef = useRef<AbortController | null>(null)
   const nextId = useRef(1)
+  const onPublicDisabledRef = useRef(onPublicDisabled)
+  useEffect(() => {
+    onPublicDisabledRef.current = onPublicDisabled
+  }, [onPublicDisabled])
 
   useEffect(() => () => controllerRef.current?.abort(), [])
 
@@ -71,11 +83,14 @@ export function useChat(): UseChat {
         prev.map((t) => (t.id === id ? { ...base, status, result, elapsedMs } : t)),
       )
       if (status === 'error') setDraft((d) => ({ key: d.key + 1, text: request.question }))
+      if (result.kind === 'public_disabled') onPublicDisabledRef.current?.()
     })
     return true
   }, [])
 
+  const clearDraft = useCallback(() => setDraft((d) => ({ key: d.key + 1, text: '' })), [])
+
   const last = turns.at(-1)
   const requestState: RequestState = last ? last.status : 'idle'
-  return { turns, requestState, isLoading: requestState === 'loading', draft, submit }
+  return { turns, requestState, isLoading: requestState === 'loading', draft, submit, clearDraft }
 }

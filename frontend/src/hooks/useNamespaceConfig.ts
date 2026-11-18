@@ -20,6 +20,8 @@ export interface UseNamespaceConfig {
   canSend: boolean
   /** error 상태에서만 동작한다 */
   retry: () => void
+  /** /api/chat이 공개 listener 403을 돌려줬을 때 공개 모드로 전환한다 (이후 재조회 없음) */
+  markPublic: () => void
 }
 
 export function useNamespaceConfig(): UseNamespaceConfig {
@@ -54,5 +56,7 @@ export function useNamespaceConfig(): UseNamespaceConfig {
     setAttempt((n) => n + 1)
   }, [canRetry])
 
-  return { config, canSend: config.status === 'ready', retry }
+  const markPublic = useCallback(() => setConfig({ status: 'public' }), [])
+
+  return { config, canSend: config.status === 'ready', retry, markPublic }
 }

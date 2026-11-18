@@ -1,6 +1,5 @@
-import { useId } from 'react'
 import type { NamespaceConfig } from '../../hooks/useNamespaceConfig'
-import GameLink from '../layout/GameLink'
+import PublicModeNotice from './PublicModeNotice'
 
 // Namespace 조회 상태 안내 (소개 화면 제목 아래).
 // - loading: "⠹ Namespace 확인 중... GET /api/config" (시안 p.1)
@@ -14,7 +13,6 @@ interface ConfigNoticeProps {
 }
 
 export default function ConfigNotice({ config, onRetry }: ConfigNoticeProps) {
-  const publicTitleId = useId()
   switch (config.status) {
     case 'ready':
       return null
@@ -31,25 +29,7 @@ export default function ConfigNotice({ config, onRetry }: ConfigNoticeProps) {
       )
 
     case 'public':
-      return (
-        <section
-          aria-labelledby={publicTitleId}
-          data-testid="config-notice"
-          data-status="public"
-          className="flex flex-wrap items-center justify-between gap-4 rounded border border-k-line-strong bg-k-surface px-5 py-4"
-        >
-          <div className="flex flex-col gap-1 font-kr">
-            <h2 id={publicTitleId} className="font-semibold text-k-blue">
-              <span aria-hidden="true">ⓘ </span>공개 데모 화면이에요
-            </h2>
-            <p className="text-k-text">
-              이 주소에서는 AI 진단을 사용할 수 없어요. AI 진단은 팀이 진행하는 비공개 시연에서만 제공돼요.
-            </p>
-            <p className="text-k-text">데모 게임은 지금 바로 플레이할 수 있어요.</p>
-          </div>
-          <GameLink variant="button" />
-        </section>
-      )
+      return <PublicModeNotice testId="config-notice" />
 
     case 'error':
       return (
