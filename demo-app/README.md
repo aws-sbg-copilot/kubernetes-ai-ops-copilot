@@ -249,3 +249,15 @@ export CELLVERSE_DEV_MODE=1
 분열·이동을 속도/관성/감쇠 기반으로 바꾸고, 클라이언트 위치·크기 보간과 카메라 응답을 프레임 시간 기준으로 조정했습니다. 새 조각은 `origin_id`를 이용해 부모 화면 위치에서 부드럽게 이어집니다. 관련 회귀 테스트 코드도 갱신했지만 이번 변경에서는 사용자 요청에 따라 게임 서버·브라우저·pytest를 실행하지 않았습니다. 정적 문법 검사만 수행합니다. 이전 테스트 통과 기록은 이 물리 변경의 검증 결과가 아닙니다.
 
 체감 조정 지점은 `cellverse/game.py` 상단의 `MOVE_RESPONSE`·`STOP_RESPONSE`(가속/정지 응답), `COHESION_STRENGTH`·`COHESION_DAMPING`(응집/흔들림 감쇠), `SPLIT_IMPULSE`(분열 벌어짐)입니다. 직접 플레이하면서 정지·방향 전환, 반복 분열, 30초 후 합체, 벽에서의 떨림을 확인합니다.
+
+## 3·4주차 Infra 인수인계 — 채택 설계, 배포 검증 전
+
+[공유 배포 기준](../docs/deployment.md)을 따릅니다. Namespace는 `container-1`, Deployment는 `demo-api`입니다. `demo-app/`은 소스 폴더 이름이며 리소스 이름과 구분합니다.
+
+- 한 Pod에 두 컨테이너: 게임8000은 기본 CMD, 화면8080은 `python -m cellverse.web --host 0.0.0.0`. 같은 이미지를 사용하고 게임 worker/replica는1로 유지합니다.
+- 외부 화면 `/container-1/game/`, 설정 JSON은 그 아래 `game-config.json`, WebSocket은 그 아래 `ws`입니다. Nginx가 내부 `/`, `/game-config.json`, `/ws`로 변환합니다. 현재 화면 코드가 이 경로를 지원하는지는 별도 구현·검증합니다.
+- 자산·설정 요청은 game base를 반영하고 WS URL은 브라우저에서 접근 가능한 현재 origin의 경로를 사용합니다. Kubernetes 내부 DNS·포트8000을 브라우저 접속 주소로 사용하지 않습니다. Origin 허용값에는 경로를 넣지 않습니다.
+- 공개 ALB는 게임만, 실제 유료 AI는 비공개 port-forward로 분리합니다. 외부 health는 Nginx, 내부 게임 생존 확인은 `/healthz`입니다.
+- 정상 시작 목표는 max players8·실험 메모리off·개발 메뉴off입니다. 채택한 게임 자원은 request50m/64Mi, limit150m/192Mi, 화면은 request10m/32Mi, limit50m/64Mi입니다. 실측 최적값이 아닙니다.
+- 접속자당 실험 메모리32Mi로 실제 OOM을 확인하는 절차는 해당 기능 구현·정상 메모리 측정 후 진행합니다. 과거 main의 기본 게임만으로 OOM 기능이 구현됐다고 가정하지 않습니다. Kubernetes `lastState.terminated.reason=OOMKilled`와 컨테이너별 restartCount를 직접 확인하고 연결 종료·137·재접속만으로 확정하지 않습니다.
+- 실행 명령·포트·필수 env·health·자원 관측값·Mock/미검증 항목을 Infra에 전달합니다. 전체 차트·공개 경로·실제 OOM 성공은 아직 완료 항목이 아닙니다.

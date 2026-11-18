@@ -1,0 +1,19 @@
+{
+  "name": "chat_error_502",
+  "http_status": 502,
+  "request": {
+    "question": "현재 Pod 목록과 상태를 알려줘.",
+    "namespace": "demo"
+  },
+  "response": {
+    "status": "error",
+    "answer": "AI 분석 서비스를 사용할 수 없습니다.",
+    "evidence": [],
+    "tool_calls": [],
+    "trace_id": "8a01915a-1d83-4b20-947f-6dd5b4d1fd15",
+    "error": {
+      "code": "LLM_UNAVAILABLE",
+      "message": "AI 분석 서비스를 사용할 수 없습니다."
+    }
+  }
+}

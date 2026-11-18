@@ -1,0 +1,57 @@
+{
+  "name": "pod_list_status",
+  "http_status": 200,
+  "request": {
+    "question": "현재 Pod 목록과 각 Pod의 상태를 알려줘.",
+    "namespace": "demo"
+  },
+  "response": {
+    "status": "answered",
+    "answer": "현재 'demo' 네임스페이스에 있는 Pod 목록은 다음과 같습니다:\n\n1. **Pod 이름**: test-app-69f488dfb6-zjl6n\n   - **상태**: Running\n   - **레디 상태**: true\n   - **재시작 횟수**: 1\n   - **소유 ReplicaSet**: test-app-69f488dfb6\n\n이 Pod는 정상적으로 실행 중이며, 하나의 컨테이너가 포함되어 있습니다. 재시작 횟수는 1번입니다.",
+    "evidence": [
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.name",
+        "value": "test-app-69f488dfb6-zjl6n"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.phase",
+        "value": "Running"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.ownerReferences[0].kind",
+        "value": "ReplicaSet"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.ownerReferences[0].name",
+        "value": "test-app-69f488dfb6"
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].ready",
+        "value": true
+      },
+      {
+        "tool": "list_pods",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].restartCount",
+        "value": 1
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool": "list_pods",
+        "status": "success"
+      }
+    ],
+    "trace_id": "beee5f83-1771-4b5e-8ac0-7ca41a63e1f1"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "validation_empty_question",
+  "http_status": 422,
+  "request": {
+    "question": "",
+    "namespace": "demo"
+  },
+  "request_meta": {
+    "method": "POST",
+    "path": "/api/chat",
+    "content_type": "application/json",
+    "raw_body": "{\"question\":\"\",\"namespace\":\"demo\"}"
+  },
+  "response": {
+    "status": "error",
+    "answer": "요청 데이터 형식이 올바르지 않습니다.",
+    "evidence": [],
+    "tool_calls": [],
+    "trace_id": "339d2b1c-4ef3-4108-9905-18f2bf43bb14",
+    "error": {
+      "code": "VALIDATION_ERROR",
+      "message": "요청 데이터 형식이 올바르지 않습니다."
+    }
+  }
+}

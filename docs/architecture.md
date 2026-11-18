@@ -2,7 +2,7 @@
 
 이 문서는 **시스템이 왜, 어떻게 연결되는지**를 설명합니다. 구체적인 HTTP 요청·응답과 MCP Tool 필드는 [contracts.md](contracts.md)를 참고하세요. 개인별 역할·일정은 팀 Notion 및 GitHub Issues에서 관리합니다.
 
-> **현재 상태:** 아래는 구현 예정인 설계입니다. 현재 저장소에는 문서·설정 예시·협업 템플릿과 개발 폴더의 `.gitkeep`만 있으며, 애플리케이션·Dockerfile·Helm Chart·CI는 아직 구현되지 않았습니다.
+> **현재 상태 (2026-11-17):** HTTP 기반·MCP Tool·Frontend 입력 UI·Demo·Docker/CI 코드가 있습니다. 실제 Agent Loop·UI API 연결·전체 Helm/경로 구성은 후속 구현 대상입니다. 아래는 채택 설계이며 테스트·배포 성공의 선언이 아닙니다. 상세 배포 기준은 [deployment.md](deployment.md)를 따릅니다.
 
 ## 1. 목표와 경계
 
@@ -11,6 +11,7 @@
 **MVP 포함**
 
 - 단일 Kubernetes 클러스터, 지정된 **단일 대상 Namespace**
+- Helm 설정을 공유하고 `GET /api/config`로 현재 Namespace를 UI에 표시
 - Pod·Pod logs·Event·Deployment·ReplicaSet 조회용 MCP Tool **6개**
 - LLM의 Tool 선택 및 여러 번 조회하는 Agent Loop
 - JSON으로 최종 분석 답변, 근거(`evidence`), 호출 이력(`tool_calls`) 반환
@@ -28,7 +29,7 @@
 | 구성 | 기술 | 핵심 책임 |
 | --- | --- | --- |
 | Web UI | React, TypeScript, Vite (배포 시 Nginx) | 질문 입력, 답변·근거·오류 UI |
-| Agent API | Python 3.12, FastAPI, Pydantic | `/api/chat`, LLM 호출, MCP Client, Agent Loop |
+| Agent API | Python 3.12, FastAPI, Pydantic | `/api/config`, `/api/chat`, LLM 호출, MCP Client, Agent Loop |
 | LLM | OpenAI Responses API, 초기 `gpt-5-mini` | 조사 도구 선택, 후속 판단, 설명 생성 |
 | MCP Server | Python, 공식 MCP SDK v2 | Kubernetes 조회 Tool 노출 |
 | K8s Client | Python `kubernetes` | Kubernetes REST API 호출, ServiceAccount 인증 |
@@ -42,12 +43,12 @@
 
 ```text
 Browser
-  │ POST /api/chat (JSON)
+  │ GET /api/config (초기화), POST /api/chat (질문, JSON)
   ▼
 Frontend (React + Vite/Nginx)
   │ /api reverse proxy
   ▼
-Agent API (FastAPI) ───────► OpenAI Responses API
+Agent API (FastAPI) ───────► OpenAI Responses API (/api/chat 처리만)
   │                              │ 모델의 Tool 요청
   ◄───────────────────────────────┘
   │ MCP Client SDK
@@ -69,14 +70,27 @@ MCP Tool 결과 → Agent → 필요 시 다음 Tool → 최종 JSON → Fronten
 3. **MCP ↔ Kubernetes:** Kubernetes Python Client를 통해 표준 REST API를 조회합니다. MCP Server가 자체적으로 장애 원인을 추론하지 않습니다.
 4. **LLM:** 어떤 정보를 더 조사할지 결정하지만, 실제 Tool 실행과 허용 범위 확인은 Agent/MCP 서버 코드가 담당합니다.
 
+### 대상 Namespace 설정과 Frontend 초기화 (Agent 구현, UI 연결 필요)
+
+```text
+Helm: release Namespace와 일치하는 공통 targetNamespace (실습: container-1)
+  ├─ Agent API Deployment: TARGET_NAMESPACE
+  │    └─ GET /api/config → {"target_namespace": "container-1"}
+  │         └─ Frontend State → 상단 표시 → POST /api/chat의 namespace
+  └─ MCP Server Deployment: TARGET_NAMESPACE (Agent와 동일한 값)
+```
+
+Agent의 설정 조회는 `TARGET_NAMESPACE`만 읽고 Kubernetes API·MCP·LLM을 호출하지 않습니다. Namespace 목록 탐색·사용자별 권한 확인·설정 변경 기능이 아니며, Credential 등 다른 설정을 공개하지 않습니다. 누락·유효하지 않은 설정은 임의 값으로 대체하지 않고 Agent 시작을 실패시킵니다. 설정 API에서 별도 detail/503을 반환하는 과거안은 사용하지 않습니다. 정상 응답은 Namespace 존재·Kubernetes 접근 권한·MCP 가용성을 보장하지 않습니다.
+
+Frontend는 초기화 시 `/api/config`를 조회하고 State에 저장한 값으로 `Current Namespace: container-1`를 표시합니다(표시값은 설정 API에서 수신). 같은 값을 기존 `/api/chat` 요청의 `namespace`에 사용하며 요청·응답 스키마는 유지합니다. 설정 조회 중·실패 시에는 전송을 비활성화하고 로딩·오류 상태와 재조회 방법을 제공합니다. 하드코딩된 기본값이나 Namespace 변경·선택 UI는 사용하지 않습니다.
+
 ### 네트워크 규약
 
-- 브라우저의 API 호출은 **상대 경로 `/api/chat`**입니다.
-- 로컬: Vite `/api` Proxy → 로컬 FastAPI 서버.
-- Kubernetes: Frontend Nginx `/api` Proxy → `agent-api:8000` Service.
-- Agent 내부에서 `MCP_SERVER_URL=http://kubernetes-mcp:8000/mcp`를 사용합니다(설정 가능).
-- MCP Service는 **ClusterIP 내부 전용**이고 공개 Ingress/LoadBalancer로 노출하지 않습니다.
-- 프론트엔드는 `/api`를 단순 전달하며 요청 경로 `/api/chat`을 불필요하게 잘라내지 않습니다.
+- 로컬 Vite는 루트 `/api/config`, `/api/chat`을 Agent 로컬 포트로 전달합니다. Agent8001 사용 시 API_PROXY_TARGET을 지정합니다.
+- 배포 브라우저는 base path를 반영한 `/container-1/api/...`를 사용합니다. Nginx에서 팀 prefix를 제거해 내부 `/api/...`는 보존합니다.
+- Agent의 MCP 주소는 `http://kubernetes-mcp:8000/mcp`, Agent Service는8000→컨테이너8001입니다. 브라우저에서 내부 DNS를 직접 호출하지 않습니다.
+- 공개 HTTP ALB에는 게임·정적 안내·health만 제공합니다. 공개 Nginx8080의 API는403, 비공개8081만 로컬port-forward로 실제 AI를 사용합니다. 이 구성은 아직 구현·통합 검증이 필요합니다.
+- MCP는 ClusterIP 내부 전용입니다. Vite 빌드 base·게임 자산/config·WebSocket도 팀 경로를 반영합니다. 세부 경로·포트는 [배포 기준](deployment.md)을 따릅니다.
 
 ## 4. MCP와 Agent Loop
 
@@ -130,60 +144,29 @@ Deployment
 ## 6. Kubernetes 배포 구조
 
 ```text
-Kubernetes cluster (Minikube 또는 EKS)
-├── Namespace: copilot-system
-│   ├── frontend Deployment + Service :80
-│   ├── agent-api Deployment + Service :8000
-│   ├── kubernetes-mcp Deployment + ClusterIP Service :8000
-│   └── ServiceAccount: kubernetes-mcp-reader
-└── Namespace: demo (초기 TARGET_NAMESPACE)
-    ├── demo-app Deployment + Service
-    ├── Role: copilot-readonly
-    └── RoleBinding → copilot-system/kubernetes-mcp-reader
+Namespace: container-1 (릴리스 app)
+├─ frontend: Nginx (공개8080 / 비공개8081)
+├─ agent-api: Service8000 → 컨테이너8001
+├─ kubernetes-mcp: Service/컨테이너8000, /mcp
+├─ demo-api: 게임8000 + 화면8080 (한Pod 두컨테이너)
+└─ MCP ServiceAccount + Role + RoleBinding (같은Namespace)
 ```
 
-대상 Namespace 이름은 설정값이며 Demo App 이름을 하드코딩하지 않습니다. 서비스가 여러 앱을 조회할 수 있다는 것은 **같은 클러스터의 허용된 Namespace 안에서 공통 Kubernetes 리소스를 읽는다**는 뜻이지, 임의 클러스터에 무권한 접근한다는 뜻이 아닙니다.
+4Pod/5컨테이너, replica1, Recreate·순차 업데이트를 채택합니다. 게임 메모리는 worker/Pod 사이에 공유되지 않으므로 worker1을 유지합니다. 별도 DB·gateway Pod는 추가하지 않습니다. 데모는 테스트 대상일 뿐 MCP 진단 로직에 이름을 하드코딩하지 않습니다.
 
-### 최소 권한(RBAC)
+Agent/MCP/RBAC의 대상은 공통 helper로 release Namespace에서 생성합니다. EKS에서 다른 targetNamespace는 거부합니다. 현재 차트의 demo 기본값·MCP 전용 템플릿은 후속 수정해야 합니다.
 
-- 대상 Namespace에서 `pods`, `pods/log`, `events`(core API), `deployments`, `replicasets`(apps API)에 대해 **`get/list`만** 허용합니다.
-- `create/update/patch/delete/watch`, `secrets/configmaps` 내용 조회는 기본 금지합니다.
-- Server 코드에서도 `namespace == TARGET_NAMESPACE`를 검증합니다.
-- MCP Pod는 `load_incluster_config()`로 ServiceAccount 인증을 사용하며, kubeconfig를 이미지에 넣지 않습니다. 로컬 프로세스는 기본적으로 Mock Client를 쓰고, 실제 조회가 필요할 때만 명시적인 개발 모드에서 개발자 kubeconfig를 사용합니다.
-- `TARGET_NAMESPACE`를 바꿀 때 Agent/MCP 설정과 대상 Namespace의 Role/RoleBinding을 함께 조정합니다.
-- 애플리케이션 배포 권한(사람/CI)과 MCP Pod의 **조회용 ServiceAccount 권한**은 별개입니다.
-- `copilot-system`과 `demo` 두 Namespace를 쓸 수 있는지 EKS 제공 주체에 확인해야 합니다.
+MCP는 in-cluster SA 인증, `pods`, `pods/log`, `events`, `deployments`, `replicasets`에 get/list만 허용합니다. 코드에서도 Namespace를 검사합니다. Secret/ConfigMap 내용·쓰기·watch 권한을 부여하지 않습니다. 다른 앱의 불필요한 SA 토큰은 마운트하지 않습니다.
+
+배포자 RBAC 생성/bind/escalate·Secret 권한은 실제 확인 사항입니다. 부족하면 운영진 사전 생성 리소스를 참조하며 권한을 확대하거나 팀 kubeconfig를 Pod에 넣어 우회하지 않습니다.
 
 ## 7. 환경별 개발/배포 전략
 
-### A. 각자 로컬 — 빠른 병렬 개발
-
-- Frontend: Vite + Mock `/api/chat`.
-- Agent: FastAPI + Mock MCP/LLM.
-- MCP: Mock Kubernetes Client 및 MCP Tool 테스트.
-- Demo: FastAPI + pytest, 실제 장애 검증은 로컬 K8s에서.
-- 배포: Docker·Helm 템플릿·CI 검증.
-
-서로 다른 컴포넌트가 아직 없어도 `docs/contracts.md`와 합성 fixture를 이용해 개발합니다. **모두가 항상 Minikube를 켤 필요는 없습니다.**
-
-### B. Minikube — 실제 통합
-
-Docker 이미지 빌드 → `minikube image load` → Helm 설치 → 실제 ServiceAccount/RBAC/Kubernetes API 확인 → OOMKilled 재현 → 브라우저 답변 확인.
-
-- 배포 전 `kubectl config current-context`로 대상 클러스터를 확인합니다.
-- Helm Chart의 현재 프로젝트 경로는 **`helm/kubernetes-ai-ops-copilot/`**을 유지합니다.
-- 환경별 설정 파일을 `helm/values-local.yaml`, `helm/values-eks.yaml`로 분리할 계획입니다.
-- Chart, 이미지, Makefile/스크립트는 실제 구현 전에는 실행 가능하다고 가정하지 않습니다.
-- 로컬 UI는 `kubectl port-forward` 방식으로 접근하는 것이 기본입니다.
-
-### C. EKS — 제공된 계정에서 최종 검증
-
-- AWS 계정은 데모 약 2주 전 제공 예정이나 구체적인 권한·클러스터 제공 여부는 확인해야 합니다.
-- **IAM 로그인만으로 EKS 클러스터와 `kubectl` 권한이 생기지 않습니다.** EKS Access Entry/RBAC, 리전, Node Group, 네트워크를 확인합니다.
-- GHCR 또는 ECR 중 접근 가능한 이미지 레지스트리를 사용합니다. Minikube에 로드한 이미지는 EKS로 자동 전달되지 않습니다.
-- EKS 노드 아키텍처(예: amd64)와 빌드 이미지 아키텍처를 맞춥니다.
-- **같은 소스 코드와 Helm Chart**, 다른 values/레지스트리·네트워크 설정을 사용합니다.
-- 비용 한도와 리소스 삭제 일정을 확인하며, EKS 실패 시 검증된 Minikube 시연을 준비합니다.
+- **독립 개발:** Frontend Mock config/chat, Agent Mock LLM/MCP, MCP Mock K8s, Demo 로컬 실행. 모든 팀원이 Minikube를 상시 켤 필요는 없습니다.
+- **Minikube:** container-1·공통 차트·환경별 values로 실제 권한/네트워크/OOM을 검증합니다. 로컬 quota는 4주차 EKS 조건으로 재현합니다.
+- **EKS:** 제공 팀 kubeconfig로 접속합니다. IAM 계정·AWS CLI·클러스터 생성은 기본 절차가 아닙니다. 팀 Namespace 밖 조회 Forbidden은 정상일 수 있습니다.
+- **이미지/노출:** GHCR Public·amd64·새불변태그, 공용 ALB의 팀 경로, 내부 Service는 모두 ClusterIP. Namespace·Quota·LimitRange·공유 ALB는 운영진 관리입니다.
+- **자동화/증거:** [deployment.md](deployment.md)의 자원표·Makefile·Ingress 제한·주차별 제출을 따릅니다. 공개 게임과 비공개 AI 증거를 구분하며, 공개 AI가 평가 필수면 TLS/접근보호 제공을 먼저 해결합니다.
 
 ## 8. 보안과 실패 처리
 
@@ -200,12 +183,14 @@ Docker 이미지 빌드 → `minikube image load` → Helm 설치 → 실제 Ser
 
 **Contract:** Frontend ↔ Agent 및 Agent ↔ MCP 요청·응답이 `contracts.md`/fixture와 일치.
 
+**설정/UI:** Agent 시작 시 누락/무효 설정 거부, `/api/config` 정상·통신 실패와 재시도, 조회 성공 전 전송 차단, 상단 표시값과 `/api/chat.namespace` 일치, 설정 조회의 Kubernetes/MCP/LLM 미호출을 검증합니다. Helm 렌더링 시 Agent/MCP에 동일한 `targetNamespace`가 주입되는지도 확인합니다.
+
 **Integration:** MCP 실제 Kubernetes 조회, 타 Namespace·쓰기 권한 거부, Agent 멀티 Tool 호출, Nginx/Vite Proxy 통과.
 
 RBAC 검사에서 `kubectl auth can-i --as`를 쓰려면 검사자의 impersonation(다른 주체를 대신해 요청하는) 권한이 필요합니다. 없으면 실제 MCP Pod의 ServiceAccount로 통합 검증합니다.
 
 **End-to-end:** Demo OOMKilled 재현 → `get_pod` 종료 상태 확인 → 진단 답변의 `evidence`와 실제 결과 일치 → UI 표시.
 
-CI는 Python/Frontend 테스트·빌드, Helm lint/template, Docker 빌드 검증을 목표로 구현 예정이며, EKS 자동 배포는 MVP에 포함하지 않습니다.
+CI에는 컴포넌트 테스트·빌드, Helm lint/template, Docker 빌드 job이 있습니다. 최신 실행 결과는 별도 확인하며 EKS 자동 배포는 MVP 필수가 아닙니다.
 
 최종 기능은 **실제로 실행하고 재현한 증거**로 검증합니다. 계획된 기능이나 Mock 결과를 실제 EKS 성공으로 표현하지 않습니다.

@@ -1,0 +1,113 @@
+{
+  "name": "insufficient_evidence",
+  "http_status": 200,
+  "request": {
+    "question": "test-app-69f488dfb6-zjl6n Pod에 메모리 누수가 있는지 확인해줘. 확정할 수 없다면 부족한 근거를 설명해줘.",
+    "namespace": "demo"
+  },
+  "response": {
+    "status": "insufficient_evidence",
+    "answer": "test-app-69f488dfb6-zjl6n Pod에 메모리 누수를 확인할 수 있는 명확한 증거가 부족합니다. 현재 Pod는 'Running' 상태이며, 재시작 횟수는 1회입니다. 직전 종료 사유는 'Unknown'으로, 이는 구체적인 종료 원인을 알 수 없음을 의미합니다. 로그에는 애플리케이션이 정상적으로 작동 중이라는 메시지가 반복되고 있지만, 종료 이벤트나 메모리 사용량에 대한 추가 정보는 없습니다. 따라서 메모리 누수 여부를 확정짓기 위해서는 더 많은 데이터가 필요합니다. 예를 들어, 메모리 사용량을 모니터링하여 할당된 메모리보다 높은 값을 관찰하거나, 이전 메모리 상태에 대한 상세한 정보를 확인할 필요가 있습니다.",
+    "evidence": [
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.name",
+        "value": "test-app-69f488dfb6-zjl6n"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.phase",
+        "value": "Running"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "spec.nodeName",
+        "value": "minikube"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.ownerReferences[0].kind",
+        "value": "ReplicaSet"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "metadata.ownerReferences[0].name",
+        "value": "test-app-69f488dfb6"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].ready",
+        "value": true
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].restartCount",
+        "value": 1
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].lastState.terminated.reason",
+        "value": "Unknown"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].lastState.terminated.exitCode",
+        "value": 255
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "status.containerStatuses[test-app].lastState.terminated.finishedAt",
+        "value": "2026-11-14T12:49:54Z"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "spec.containers[test-app].resources.requests.cpu",
+        "value": "10m"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "spec.containers[test-app].resources.limits.cpu",
+        "value": "100m"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "spec.containers[test-app].resources.requests.memory",
+        "value": "16Mi"
+      },
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/test-app-69f488dfb6-zjl6n",
+        "field": "spec.containers[test-app].resources.limits.memory",
+        "value": "64Mi"
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool": "get_pod",
+        "status": "success"
+      },
+      {
+        "tool": "get_pod_logs",
+        "status": "success"
+      },
+      {
+        "tool": "list_events",
+        "status": "success"
+      }
+    ],
+    "trace_id": "a6c481f9-6383-4027-8ef7-a9a13e6e4fb4"
+  }
+}

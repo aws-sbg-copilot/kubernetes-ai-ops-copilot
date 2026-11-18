@@ -1,0 +1,19 @@
+{
+  "name": "namespace_surrounding_spaces",
+  "http_status": 403,
+  "request": {
+    "question": "현재 Pod 목록과 상태를 알려줘.",
+    "namespace": " demo "
+  },
+  "response": {
+    "status": "error",
+    "answer": "허용되지 않은 Namespace입니다.",
+    "evidence": [],
+    "tool_calls": [],
+    "trace_id": "b0d5e195-0b48-4dcc-860b-2af8507df1cd",
+    "error": {
+      "code": "FORBIDDEN_NAMESPACE",
+      "message": "허용되지 않은 Namespace입니다."
+    }
+  }
+}

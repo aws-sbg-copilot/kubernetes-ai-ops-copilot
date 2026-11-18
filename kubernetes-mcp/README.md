@@ -20,7 +20,7 @@ Windows PowerShell에서 extras 경로는 `python -m pip install -e ".[dev]"`로
 로컬 Minikube/개발 클러스터를 연결하려면 먼저 `kubectl config current-context`로 대상 확인 후 실행.
 
 ```powershell
-$env:TARGET_NAMESPACE="demo"
+$env:TARGET_NAMESPACE="container-1"
 $env:K8S_CONFIG_MODE="kubeconfig"
 python -m uvicorn mcp_service.server:app --host 127.0.0.1 --port 8000
 ```
@@ -28,7 +28,7 @@ python -m uvicorn mcp_service.server:app --host 127.0.0.1 --port 8000
 Linux/macOS:
 
 ```bash
-export TARGET_NAMESPACE=demo K8S_CONFIG_MODE=kubeconfig
+export TARGET_NAMESPACE=container-1 K8S_CONFIG_MODE=kubeconfig
 python -m uvicorn mcp_service.server:app --host 127.0.0.1 --port 8000
 ```
 
@@ -36,7 +36,7 @@ MCP Client 연결 URI: `http://127.0.0.1:8000/mcp`.
 
 헬스체크: `GET /health` → `200 OK` (본문 `OK`). Kubernetes readiness/liveness probe용이며 MCP 프로토콜과 무관함. `/mcp`는 MCP 요청(POST + JSON-RPC)만 처리하므로 probe 경로로 쓰지 말 것.
 
-클러스터 내부 배포에서는 `K8S_CONFIG_MODE=incluster`(기본) 사용. MCP Pod에는 `copilot-system/kubernetes-mcp-reader` ServiceAccount를 연결하고, 조회 대상 `demo` Namespace에만 `get/list`를 허용하는 Role/RoleBinding이 필요함. `TARGET_NAMESPACE` 값을 Helm에서 Agent와 MCP에 동일하게 주입해야 함.
+클러스터 내부 배포에서는 `K8S_CONFIG_MODE=incluster`(기본) 사용. 목표 배포는 MCP Pod에 `container-1/kubernetes-mcp-reader` ServiceAccount를 연결하고, 같은 `container-1` Namespace에만 `get/list`를 허용하는 Role/RoleBinding이 필요함. `TARGET_NAMESPACE` 값을 Helm에서 Agent와 MCP에 동일하게 주입해야 함.
 
 **주의:** 로컬 `kubeconfig`는 기존 개발자 권한으로 실행될 수 있어 그 자체로 Read-only를 강제하지 않음. 실제 안전성 검증은 최소 권한 ServiceAccount와 RBAC로 실시해야 함. MCP 서버는 외부에 노출하지 말 것.
 
@@ -73,4 +73,10 @@ Agent 담당자에게 이 계약 사용 여부를 확인받고, 최신 `docs/con
 3. OOMKilled 재현 Pod의 `lastState.terminated.reason`이 정규화 응답의 `lastTerminationReason`에 나타나는지 확인.
 4. 팀 저장소 기존 코드와 비교해 중복 파일을 만들지 말고 소규모 PR로 통합.
 
-**구현 상태 표기:** 이 배포 파일은 독립 제안 코드. 기존 팀 저장소에 병합·EKS 배포됐다는 뜻은 아님.
+**구현 상태 표기:** 서버·테스트·MCP용 Helm 파일은 저장소에 있습니다. 실제 Minikube/EKS의 권한·Tool 호출 성공은 별도 검증해야 합니다.
+
+## 최신 배포 기준
+
+[공유 배포 기준](../docs/deployment.md)을 따릅니다. 기존 차트의 `demo` 기본값은 후속 수정 대상입니다. release Namespace에서 Agent/MCP/RBAC를 일치시킵니다.
+
+팀 자격증명의 RBAC 생성 권한이 부족하면 운영진이 사전 생성한 최소 권한 SA/Role/Binding을 참조합니다. kubeconfig를 Pod에 넣거나 권한을 확대하지 않습니다. `/mcp`와 `/health`는 내부 경로를 유지하며 ALB에 노출하지 않습니다.

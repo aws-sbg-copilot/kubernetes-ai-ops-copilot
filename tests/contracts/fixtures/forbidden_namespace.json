@@ -1,0 +1,19 @@
+{
+  "name": "forbidden_namespace",
+  "http_status": 403,
+  "request": {
+    "question": "현재 Pod 목록과 상태를 알려줘.",
+    "namespace": "kube-system"
+  },
+  "response": {
+    "status": "error",
+    "answer": "허용되지 않은 Namespace입니다.",
+    "evidence": [],
+    "tool_calls": [],
+    "trace_id": "3ee19f7f-3633-4c4e-bcc6-c50c74a667ad",
+    "error": {
+      "code": "FORBIDDEN_NAMESPACE",
+      "message": "허용되지 않은 Namespace입니다."
+    }
+  }
+}

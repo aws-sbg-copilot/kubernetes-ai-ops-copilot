@@ -1,0 +1,19 @@
+{
+  "name": "validation_null_namespace",
+  "http_status": 422,
+  "request": {
+    "question": "현재 Pod 목록과 상태를 알려줘.",
+    "namespace": null
+  },
+  "response": {
+    "status": "error",
+    "answer": "요청 데이터 형식이 올바르지 않습니다.",
+    "evidence": [],
+    "tool_calls": [],
+    "trace_id": "bba1c7a4-1649-411c-834c-b155b84f149b",
+    "error": {
+      "code": "VALIDATION_ERROR",
+      "message": "요청 데이터 형식이 올바르지 않습니다."
+    }
+  }
+}

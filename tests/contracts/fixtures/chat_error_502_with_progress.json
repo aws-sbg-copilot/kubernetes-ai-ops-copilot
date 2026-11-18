@@ -1,0 +1,31 @@
+{
+  "name": "chat_error_502_with_progress",
+  "http_status": 502,
+  "request": {
+    "question": "backend-abc123 Pod가 왜 재시작돼?",
+    "namespace": "demo"
+  },
+  "response": {
+    "trace_id": "b765a38d-b986-4e55-898a-d97421caa831",
+    "status": "error",
+    "answer": "AI 분석 서비스를 사용할 수 없습니다.",
+    "evidence": [
+      {
+        "tool": "get_pod",
+        "resource": "Pod/demo/backend-abc123",
+        "field": "status.containerStatuses[backend].lastState.terminated.reason",
+        "value": "OOMKilled"
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool": "get_pod",
+        "status": "success"
+      }
+    ],
+    "error": {
+      "code": "LLM_UNAVAILABLE",
+      "message": "AI 분석 서비스를 사용할 수 없습니다."
+    }
+  }
+}

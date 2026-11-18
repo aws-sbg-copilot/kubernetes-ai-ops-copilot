@@ -2,7 +2,7 @@
 
 이 문서는 **컴포넌트 사이에서 실제로 주고받을 데이터와 제한**을 정의합니다. 구현자가 같은 이름·타입·오류 규칙을 사용하여 Mock 기반 병렬 개발을 할 수 있도록 작성했습니다.
 
-> **상태:** 구현 전 합의용 계약. 이 JSON들은 **합성 예시**이며 서버가 이미 반환하고 있는 실제 데이터가 아닙니다. 구조를 바꾸는 경우 관련 컴포넌트와 합의하고 fixture·테스트·구현을 함께 바꾸세요.
+> **상태 (2026-11-17):** Agent의 HTTP·config·공통 오류와 MCP 구현이 있으며 실제 Agent Loop·Frontend 연결·새 배포 경로/과부하 제한은 미완성입니다. 아래 JSON은 합성 예시입니다. 구현된 계약과 후속 설계를 구분하고 구조 변경은 fixture·관련 구현·테스트와 함께 적용합니다.
 >
 > 코드와 함께 변경하는 계약을 문서 파일 이름의 `v1.2`로 관리하지 않습니다. 아래 `schema_version: "1.0"`은 문서 버전이 아니라 **Tool 데이터 포맷 식별자**입니다.
 
@@ -10,7 +10,7 @@
 
 | 구간 | 프로토콜 | 무엇을 전달하는가 |
 | --- | --- | --- |
-| Browser → Agent API | HTTP JSON (`POST /api/chat`) | 질문, 최종 답변, 근거, Tool 호출 이력 |
+| Browser → Agent API | HTTP JSON (`GET /api/config`, `POST /api/chat`) | 대상 Namespace 설정, 질문, 최종 답변, 근거, Tool 호출 이력 |
 | Agent API → MCP Server | MCP (Streamable HTTP, SDK) | Tool 목록·입력 인자·결과 |
 | MCP Server → K8s API | Kubernetes Python Client/REST API | Pod 등 리소스 조회 |
 
@@ -25,12 +25,12 @@
 요청 본문 없이 호출하며 HTTP 200 응답은 다음 단일 필드입니다.
 
 ```json
-{"target_namespace":"demo"}
+{"target_namespace":"container-1"}
 ```
 
-- Agent 시작 시 검증한 실제 `TARGET_NAMESPACE`를 반환합니다. `demo`는 배포 예시이며 기본값이 아닙니다. 누락·빈 값·유효하지 않은 Namespace는 서버 시작을 실패시킵니다.
+- Agent 시작 시 검증한 실제 `TARGET_NAMESPACE`를 반환합니다. `container-1`은 팀 배포값이며 기본값이 아닙니다. 누락·빈 값·유효하지 않은 Namespace는 서버 시작을 실패시킵니다.
 - LLM, MCP, Kubernetes를 호출하지 않으며 Namespace 존재 여부나 RBAC 권한을 확인하지 않습니다. 다른 설정·자격증명은 반환하지 않습니다.
-- Frontend는 상대 경로 `/api/config`로 조회하고 결과를 표시한 뒤 `/api/chat`의 namespace로 전송합니다. 조회 중·실패 시 전송을 비활성화하며 임의 기본값으로 대체하지 않습니다.
+- Frontend는 로컬 `/api/config`, 배포 base path 아래 `/container-1/api/config`에서 조회하고 같은 base의 chat 요청에 namespace를 전달합니다. 조회 중·실패 시 전송을 비활성화하며 임의 기본값으로 대체하지 않습니다.
 - 설정은 시작 시 한 번 로드합니다. 변경은 재시작 후 반영하며 오래된 Namespace로 보낸 chat 요청은 403으로 거부합니다.
 - 실패 응답에는 기존 공통 HTTP 오류 형식을 적용합니다. 성공 응답은 ChatResponse로 감싸지 않습니다.
 - Agent/MCP의 `TARGET_NAMESPACE`와 대상 RBAC는 배포에서 일치시켜야 합니다. Frontend·Helm 연동 검증은 별도입니다.
@@ -40,16 +40,18 @@
 ```json
 {
   "question": "backend Pod가 왜 재시작돼?",
-  "namespace": "demo"
+  "namespace": "container-1"
 }
 ```
 
 | 필드 | 타입 | 제약 |
 | --- | --- | --- |
 | `question` | string | 앞뒤 공백 제거 후 Python 문자열 기준 길이 1~1000, 공백만 금지. 제거한 값을 Agent에 전달 |
-| `namespace` | string | MVP에서 `TARGET_NAMESPACE`와 일치해야 함 (`demo`는 배포 예시) |
+| `namespace` | string | MVP에서 `TARGET_NAMESPACE`와 일치해야 함. Frontend는 `/api/config`의 `target_namespace` 사용 (`container-1`은 팀 배포 예시) |
 
-Frontend는 `/api/chat` **상대 URL**로 요청합니다. 브라우저에서 Kubernetes 내부 Service DNS를 직접 호출하지 않습니다. `Content-Type: application/json` 사용.
+Frontend는 로컬 `/api/chat`, 배포 `/container-1/api/chat`의 동일 출처 URL을 사용합니다. Nginx가 prefix를 제거해 Agent 내부 `/api/chat`을 보존하는 설계입니다. 브라우저에서 내부 Service DNS를 호출하지 않으며 `Content-Type: application/json`을 사용합니다.
+
+위 `container-1`은 팀 배포 예시입니다. Frontend는 2.7절의 설정 조회가 성공한 뒤 받은 Namespace를 사용하며, 기존 `/api/chat` 요청·응답 스키마는 변경하지 않습니다.
 
 ### 2.2 정상 분석 결과 — HTTP 200
 
@@ -61,13 +63,13 @@ Frontend는 `/api/chat` **상대 URL**로 요청합니다. 브라우저에서 Ku
   "evidence": [
     {
       "tool": "get_pod",
-      "resource": "Pod/demo/backend-abc123",
+      "resource": "Pod/container-1/backend-abc123",
       "field": "status.containerStatuses[backend].lastState.terminated.reason",
       "value": "OOMKilled"
     },
     {
       "tool": "get_pod",
-      "resource": "Pod/demo/backend-abc123",
+      "resource": "Pod/container-1/backend-abc123",
       "field": "spec.containers[backend].resources.limits.memory",
       "value": "128Mi"
     }
@@ -101,7 +103,7 @@ Frontend는 `/api/chat` **상대 URL**로 요청합니다. 브라우저에서 Ku
   "evidence": [
     {
       "tool": "get_pod",
-      "resource": "Pod/demo/backend-abc123",
+      "resource": "Pod/container-1/backend-abc123",
       "field": "status.containerStatuses[backend].restartCount",
       "value": 3
     }
@@ -125,7 +127,7 @@ Frontend는 `/api/chat` **상대 URL**로 요청합니다. 브라우저에서 Ku
 - 성공 HTTP 200에서도 분석 상태가 `insufficient_evidence`일 수 있습니다.
 - **Frontend는 non-2xx를 별도로 처리**합니다. 422 응답에는 기본 5개 필드와 `error.code`, `error.message`를 포함합니다. `trace_id`는 응답의 `X-Trace-ID`와 일치합니다.
 
-### 공통 오류 응답 및 상태 구분
+### Agent 공통 오류 응답 및 상태 구분
 
 아래 모든 오류는 `trace_id`, `status: "error"`, 비어 있지 않은 `answer`,
 `evidence`, `tool_calls`, `error: {code, message}`를 반환합니다.
@@ -176,6 +178,33 @@ HTTP 200에는 `error`가 없으며 `answered` 또는 `insufficient_evidence`만
 
 최초 MVP는 **동기 JSON**이므로 `tool_calls`는 요청이 끝난 다음 표시합니다. Streaming/WebSocket/영속 채팅 DB는 필요하지 않습니다.
 
+### 2.7 설정 API 상태·오류 경계
+
+`GET /api/config` 계약은 위의 「Namespace 조회」 절을 기준으로 합니다. 응답은 `target_namespace` 하나이며 ChatResponse로 감싸지 않습니다. Agent lifespan에서 설정을 한 번 검증하고 누락·무효이면 시작 자체를 실패시킵니다. 별도 `detail`/503 설정 오류 응답은 제공하지 않습니다.
+
+서버가 시작하지 못했거나 Nginx·ALB가 요청을 거부하면 Agent JSON·trace_id를 받지 못할 수 있습니다. **공통 오류 JSON은 Agent가 생성한 응답에 적용**하며 모든 프록시 실패가 같은 형식이라고 가정하지 않습니다. config 성공은 Kubernetes 권한·MCP·LLM 가용성을 보장하지 않습니다.
+
+### 2.8 Frontend 초기화 및 Namespace UI (연결 구현 필요)
+
+1. 페이지 초기화 시 `GET /api/config`를 호출하고 설정 조회 로딩 상태를 표시합니다.
+2. HTTP 200과 유효한 `target_namespace` 문자열을 확인한 뒤 State에 저장합니다.
+3. 채팅 화면 상단에 `Current Namespace: container-1`처럼 실제 응답값을 표시합니다.
+4. 사용자가 질문하면 저장한 값을 기존 `POST /api/chat`의 `namespace`에 넣습니다.
+
+- 설정 조회가 성공하기 전까지 채팅 전송을 비활성화합니다. non-2xx·네트워크 오류·타임아웃·잘못된 응답은 조회 실패로 처리하고 오류 메시지를 표시합니다.
+- `다시 시도` 버튼 등 설정 재조회 방법을 제공합니다. 재조회 중·실패 상태에서도 전송을 비활성화하고, 성공하면 State와 표시값을 갱신합니다.
+- 실패 시 하드코딩된 `demo` 등 임의 기본값으로 전송하지 않습니다. Namespace는 정보 표시용이며 사용자가 직접 변경하거나 여러 Namespace를 선택할 수 없습니다.
+
+### 2.9 배포 경로·접근 제한·과부하 추가 기준
+
+[배포 기준](deployment.md)에 따라 공개 ALB의 `/container-1/api/`는 Nginx에서403, 비공개listener에서는Agent로 전달하도록 구현합니다. 공개화면은 전송을 비활성화합니다. Nginx403은 Agent의 `FORBIDDEN_NAMESPACE`가 아닙니다. Frontend는 Content-Type·필수필드·타입을 검사하며 HTML/빈본문/네트워크오류도 안전하게 처리하고, 자체오류를 실제 ChatResponse로 꾸미지 않습니다.
+
+Agent 동시분석1개·무제한대기열금지·초과429를 추가할 계획입니다. **429는 아직 구현된 오류 목록에 포함하지 않습니다.** 구현PR에서 error.code·응답본문·타입·fixture·Frontend/Agent테스트를 함께 확정해야 합니다. 기존 응답/Tool스키마를 문서만으로 조용히 바꾸지 않습니다.
+
+추적ID는 입력 검증 전 생성하고 `X-Trace-ID`와 일치시킵니다. Frontend70초·proxy75초이상·Agent60초를 목표로 하되 ALB등 중간계층의 timeout도 실제 확인합니다. 현재 Nginx에 이 배포 설정이 적용됐다고 가정하지 않습니다.
+
+추가 검증: config초기화/재시도/전송차단, 팀prefix의자산·API·WS, 공개API403·비공개API, 비JSON프록시오류, 미래429. 기존15개Mock시나리오만으로 배포검증 완료라고 하지 않습니다.
+
 ## 3. MCP Tool 공통 계약
 
 ### 3.1 Tool 목록 — 정확히 6개
@@ -189,7 +218,7 @@ HTTP 200에는 `error`가 없으며 `answered` 또는 `insufficient_evidence`만
 | `get_deployment` | `namespace`, `deployment_name` | 없음 | Deployment replicas, containers, selector, conditions |
 | `get_replicasets` | `namespace` | `deployment_name?` | `items[]` ReplicaSet 요약·소유 관계 |
 
-- `namespace == TARGET_NAMESPACE`만 허용(`demo`는 배포 예시). MCP Server는 불일치 입력을 Kubernetes 조회 전에 `FORBIDDEN`으로 거부합니다. MCP Server 자체 검사 + Kubernetes RBAC 이중 방어.
+- `namespace == TARGET_NAMESPACE`만 허용(`demo`는 설정 예시). MCP Server는 불일치 입력을 Kubernetes 조회 전에 `FORBIDDEN`으로 거부합니다. MCP Server 자체 검사 + Kubernetes RBAC 이중 방어.
 - 모든 Tool은 인자 타입·Kubernetes 리소스 이름을 입력 스키마와 서버 코드에서 검증합니다. Kubernetes Python Client를 사용하며 `kubectl` shell 문자열을 조합해 실행하지 않습니다.
 - `label_selector`는 Kubernetes Label Selector 문법을 사용하되 과도한 입력은 제한합니다.
 - `get_pod_logs`: `tail_lines` 기본 **100**, 최대 **200**, 반환 텍스트 최대 **16 KiB**, `previous` 기본 `false`.
@@ -206,7 +235,7 @@ HTTP 200에는 `error`가 없으며 `answered` 또는 `insufficient_evidence`만
   "schema_version": "1.0",
   "ok": true,
   "observed_at": "2026-10-30T03:00:00Z",
-  "namespace": "demo",
+  "namespace": "container-1",
   "data": {}
 }
 ```
@@ -218,7 +247,7 @@ HTTP 200에는 `error`가 없으며 `answered` 또는 `insufficient_evidence`만
   "schema_version": "1.0",
   "ok": false,
   "observed_at": "2026-10-30T03:00:00Z",
-  "namespace": "demo",
+  "namespace": "container-1",
   "error": {"code": "NOT_FOUND", "message": "요청한 Pod가 존재하지 않습니다."}
 }
 ```
@@ -235,7 +264,7 @@ HTTP 200에는 `error`가 없으며 `answered` 또는 `insufficient_evidence`만
 **입력**
 
 ```json
-{"namespace": "demo", "label_selector": "app=backend"}
+{"namespace": "container-1", "label_selector": "app=backend"}
 ```
 
 **성공 결과 `data`**
@@ -263,7 +292,7 @@ HTTP 200에는 `error`가 없으며 `answered` 또는 `insufficient_evidence`만
 **입력**
 
 ```json
-{"namespace": "demo", "pod_name": "backend-abc123"}
+{"namespace": "container-1", "pod_name": "backend-abc123"}
 ```
 
 **성공 결과 `data`**
@@ -306,7 +335,7 @@ HTTP 200에는 `error`가 없으며 `answered` 또는 `insufficient_evidence`만
 **입력**
 
 ```json
-{"namespace": "demo", "pod_name": "backend-abc123", "container": "backend", "tail_lines": 100, "previous": true}
+{"namespace": "container-1", "pod_name": "backend-abc123", "container": "backend", "tail_lines": 100, "previous": true}
 ```
 
 **성공 결과 `data`**
@@ -331,7 +360,7 @@ HTTP 200에는 `error`가 없으며 `answered` 또는 `insufficient_evidence`만
 **입력**
 
 ```json
-{"namespace": "demo", "resource_name": "backend-abc123", "limit": 30}
+{"namespace": "container-1", "resource_name": "backend-abc123", "limit": 30}
 ```
 
 **성공 결과 `data`**
@@ -358,7 +387,7 @@ HTTP 200에는 `error`가 없으며 `answered` 또는 `insufficient_evidence`만
 **입력**
 
 ```json
-{"namespace": "demo", "deployment_name": "backend"}
+{"namespace": "container-1", "deployment_name": "backend"}
 ```
 
 **성공 결과 `data`**
@@ -392,7 +421,7 @@ HTTP 200에는 `error`가 없으며 `answered` 또는 `insufficient_evidence`만
 **입력**
 
 ```json
-{"namespace": "demo", "deployment_name": "backend"}
+{"namespace": "container-1", "deployment_name": "backend"}
 ```
 
 **성공 결과 `data`**
@@ -417,13 +446,13 @@ Pod → ReplicaSet → Deployment 관계를 조회할 수 있도록 `ownerRefere
 ```text
 질문: "backend Pod는 왜 재시작돼?"
     ↓
-list_pods(namespace="demo")
+list_pods(namespace="container-1")
     ↓
-get_pod(namespace="demo", pod_name="...")
+get_pod(namespace="container-1", pod_name="...")
     ├─ restartCount = 5
     └─ lastTerminationReason = OOMKilled
     ↓
-(필요하면) get_replicasets(namespace="demo") → get_deployment(...)
+(필요하면) get_replicasets(namespace="container-1") → get_deployment(...)
     ↓
 (필요하면) list_events(...), get_pod_logs(...)
     ↓
@@ -439,13 +468,15 @@ get_pod(namespace="demo", pod_name="...")
 1. `tests/contracts/fixtures/`에 **합성** 정상 Pod, OOMKilled Pod, Pod 없음, API 오류, Agent 응답 fixture를 둡니다(현재 디렉터리 구조 유지).
 2. MCP는 Kubernetes Client Mock을 사용하여 fixture와 동일한 정규화 결과를 만드는지 테스트합니다.
 3. Agent는 실제 Kubernetes 없이 Mock MCP/LLM으로 Tool 발견·호출·결과 검증을 테스트합니다.
-4. Frontend는 Mock `/api/chat`으로 성공/근거 부족/오류 화면을 테스트합니다.
-5. Tool 입력·출력이나 `/api/chat`을 변경하는 경우 **이 문서, fixture, 영향을 받는 코드·테스트를 함께 갱신**합니다.
+4. Frontend는 Mock `/api/config`로 초기화·로딩·실패·재시도·전송 차단과 표시/전송 Namespace 일치를, Mock `/api/chat`으로 성공/근거 부족/오류 화면을 테스트합니다. Agent는 설정 API 정상 응답·누락/무효 설정의 시작 실패와 Kubernetes/MCP/LLM 미호출을 검증합니다.
+5. Tool 입력·출력이나 `/api/config`·`/api/chat`을 변경하는 경우 **이 문서, fixture, 영향을 받는 코드·테스트를 함께 갱신**합니다.
 6. 상대 컴포넌트 담당자에게 리뷰를 요청합니다. API 계약이 바뀌었는데 Frontend/Agent/MCP 중 한 곳만 바뀌는 일이 없도록 합니다.
 
 ## 6. API 구현 전에 확인할 사항
 
 - [ ] Tool 이름/인자/필드명/타입이 본 문서와 동일하다.
+- [ ] `/api/config`는 유효한 `TARGET_NAMESPACE`만 반환하고 Kubernetes/MCP/LLM을 호출하지 않는다.
+- [ ] Frontend는 설정 조회 성공 전 전송을 막고, 조회한 Namespace를 상단 표시와 `/api/chat`에 동일하게 사용한다.
 - [ ] namespace 대상 외 요청은 Agent 및 MCP에서 거부되고 RBAC에서도 차단된다.
 - [ ] LLM이 만든 `evidence`를 검증하고, 존재하지 않는 데이터를 근거로 내보내지 않는다.
 - [ ] 로그 출력·오류 메시지에 토큰/Secret이 포함되지 않는다.
@@ -488,7 +519,7 @@ Agent API
          │     └── 사용 가능한 Tool 목록
          │
          └── tools/call
-               └── get_pod(namespace="demo", ...)
+               └── get_pod(namespace="container-1", ...)
                        │
                        ▼
                  MCP Server
@@ -665,7 +696,7 @@ LLM의 요청 의도는 다음과 같습니다.
 {
   "name": "get_pod",
   "arguments": {
-    "namespace": "demo",
+    "namespace": "container-1",
     "pod_name": "backend-abc123"
   }
 }
@@ -696,7 +727,7 @@ JSON-RPC 요청:
   "params": {
     "name": "get_pod",
     "arguments": {
-      "namespace": "demo",
+      "namespace": "container-1",
       "pod_name": "backend-abc123"
     },
     "_meta": {
@@ -742,7 +773,7 @@ MCP Tool Result 반환
 ```python
 pod = core_v1_api.read_namespaced_pod(
     name="backend-abc123",
-    namespace="demo"
+    namespace="container-1"
 )
 ```
 
@@ -770,7 +801,7 @@ MCP Tool의 결과에는 `content`, `structuredContent`, `isError` 등의 필드
       "schema_version": "1.0",
       "ok": true,
       "observed_at": "2026-10-30T03:00:00Z",
-      "namespace": "demo",
+      "namespace": "container-1",
       "data": {
         "name": "backend-abc123",
         "phase": "Running",
@@ -867,7 +898,7 @@ Tool 이름과 요청 형식은 올바르지만 실제 실행 과정에서 실�
   "schema_version": "1.0",
   "ok": false,
   "observed_at": "2026-10-30T03:00:00Z",
-  "namespace": "demo",
+  "namespace": "container-1",
   "error": {
     "code": "NOT_FOUND",
     "message": "요청한 Pod가 존재하지 않습니다."
@@ -894,7 +925,7 @@ MCP Tool 실행 오류는 일반적으로 `isError: true`와 함께 전달할 �
       "schema_version": "1.0",
       "ok": false,
       "observed_at": "2026-10-30T03:00:00Z",
-      "namespace": "demo",
+      "namespace": "container-1",
       "error": {
         "code": "NOT_FOUND",
         "message": "요청한 Pod가 존재하지 않습니다."
@@ -964,7 +995,7 @@ LLM에 검증된 결과 전달
 
 > "backend Pod가 왜 계속 재시작돼?"
 
-Agent는 다음과 같이 조사할 수 있습니다.
+아래는 `/api/config` 조회가 성공하고 대상 Namespace가 `container-1`로 확인된 뒤의 합성 예시입니다. Agent는 다음과 같이 조사할 수 있습니다.
 
 ```text
 [1] Frontend → Agent API
@@ -978,7 +1009,7 @@ Agent는 다음과 같이 조사할 수 있습니다.
     list_pods 호출 요청
 
 [4] Agent API → MCP Server
-    tools/call: list_pods(namespace="demo")
+    tools/call: list_pods(namespace="container-1")
 
 [5] MCP Server → Kubernetes API
     대상 Namespace의 Pod 목록 조회
@@ -994,7 +1025,7 @@ Agent는 다음과 같이 조사할 수 있습니다.
 
 [9] Agent API → MCP Server
     tools/call: get_pod(
-        namespace="demo",
+        namespace="container-1",
         pod_name="backend-abc123"
     )
 
