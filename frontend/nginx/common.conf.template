@@ -1,0 +1,53 @@
+# 공개(8080)·비공개(8081) server가 함께 include하는 공통 설정.
+# 템플릿의 APP_PREFIX 변수는 빌드 시 BASE_PATH에서 끝 '/'를 뗀 값(/container-1)으로 채워진다.
+
+# redirect Location을 상대경로로 (절대경로면 내부 포트 :8080이 붙어 ALB 뒤에서 깨짐)
+absolute_redirect off;
+server_tokens off;
+
+root /usr/share/nginx/html;
+
+# 끝 '/' 없는 진입 경로 → canonical 경로
+location = ${APP_PREFIX}      { return 301 ${APP_PREFIX}/; }
+location = ${APP_PREFIX}/game { return 301 ${APP_PREFIX}/game/; }
+
+# ALB health check·probe용. 다른 서비스에 의존하지 않고 nginx가 직접 응답
+location = ${APP_PREFIX}/health {
+    access_log off;
+    default_type text/plain;
+    return 200 "ok\n";
+}
+
+# 게임 WebSocket → demo-game(/ws)
+location = ${APP_PREFIX}/game/ws {
+    proxy_pass http://demo-api:8000/ws;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_read_timeout 60s;
+    proxy_send_timeout 60s;
+}
+
+# 게임 화면 → demo-web. proxy_pass 끝 '/'로 ${APP_PREFIX}/game/ 부분을 '/'로 바꿔 전달
+location ^~ ${APP_PREFIX}/game/ {
+    proxy_pass http://demo-api:8080/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+}
+
+# SPA 진입 HTML은 캐시하지 않음 (배포 후 옛 번들을 계속 보는 것 방지)
+location = ${APP_PREFIX}/index.html {
+    add_header Cache-Control "no-cache";
+}
+
+# Copilot 정적 화면. 없는 경로는 SPA index로
+location ^~ ${APP_PREFIX}/ {
+    try_files $uri $uri/ ${APP_PREFIX}/index.html;
+}
+
+# 팀 경로 밖은 전부 거절
+location / {
+    return 404;
+}

@@ -124,22 +124,25 @@ BASE_PATH=/container-1/ npm run dev:mock   # http://localhost:5173/container-1/
 
 ## Docker로 실행
 
-node로 빌드한 정적 파일을 nginx로 서빙하고, `/api` 요청은 `agent-api:8001`로 경로 그대로 프록시한다 (`nginx.conf`).
+node로 빌드한 정적 파일을 nginx로 서빙한다. 설정은 `nginx/*.template`이며 빌드 시 `BASE_PATH`(기본 `/container-1/`)로 채워진다. 공개 8080은 `/container-1/api`를 403으로 막고, 비공개 8081만 `/container-1/api/...`를 `agent-api:8000/api/...`로 프록시한다.
 
 ```bash
-docker build -t copilot-frontend:dev .
-docker network create kubot-net
+docker build --build-arg BASE_PATH=/container-1/ -t copilot-frontend:dev .
 
-# agent-api를 먼저 같은 네트워크에 띄워야 한다 (nginx가 시작할 때 agent-api 주소를 찾음)
-docker run --rm --name agent-api --network kubot-net \
-  -e LLM_MODEL=synthetic-model -e TARGET_NAMESPACE=container-1 copilot-agent:dev
-docker run --rm --name frontend --network kubot-net -p 8080:8080 copilot-frontend:dev
+# nginx는 시작할 때 upstream(agent-api, demo-api) 이름을 찾으므로 단독 실행 시 가짜 호스트를 넣는다
+docker run --rm -d --name frontend \
+  --add-host agent-api:127.0.0.1 --add-host demo-api:127.0.0.1 \
+  -p 18080:8080 -p 18081:8081 copilot-frontend:dev
 
-curl localhost:8080/api/config   # agent-api 응답이 오면 프록시 정상
+curl -i  localhost:18080/container-1/health              # 200
+curl -sI localhost:18080/container-1 | grep -i location  # Location: /container-1/ (:8080 없음)
+curl -i  localhost:18080/container-1/api/config          # 403 (공개)
+curl -i  localhost:18081/container-1/api/config          # 502 (비공개: agent-api로 넘기려 함, 단독 실행이라 upstream 없음)
+docker rm -f frontend
 ```
 
 - `nginxinc/nginx-unprivileged` 기반, UID 10001로 실행 (gid 0은 이미지 설계상 정상)
-- 로컬 개발(vite) 프록시 기본값은 `localhost:8000`, 컨테이너 환경은 `agent-api:8001`
+- 로컬 개발(vite) 프록시 기본값은 `localhost:8000`. 컨테이너 nginx의 upstream은 Kubernetes Service 기준 `agent-api:8000`(컨테이너 8001)이므로, API까지 확인하려면 Minikube에서 검증한다
 
 ## 테스트 구성
 
@@ -155,8 +158,8 @@ curl localhost:8080/api/config   # agent-api 응답이 오면 프록시 정상
 
 ## 3·4주차 배포 인수인계 (후속 구현)
 
-[공유 배포 기준](../docs/deployment.md)에 따라 Vite 빌드 base는 `/container-1/`, config/chat URL은 그 아래에 둡니다. 현재 App의 `namespace=null`과 API TODO, nginx.conf의 루트 프록시는 아직 이 설계를 구현한 상태가 아닙니다. 설정 응답을 표시·전송하고, 조회 전 전송 차단과 재시도를 구현합니다.
+[공유 배포 기준](../docs/deployment.md)에 따라 Vite 빌드 base는 `/container-1/`, config/chat URL은 그 아래에 둡니다. 현재 App의 `namespace=null`과 API TODO는 아직 이 설계를 구현한 상태가 아닙니다 (nginx 경로 라우팅은 #32에서 반영). 설정 응답을 표시·전송하고, 조회 전 전송 차단과 재시도를 구현합니다.
 
-Nginx 공개 8080은 게임·정적 안내·health를 제공하고 API는 403으로 거부합니다. 비공개 8081은 port-forward 전용이며 Agent API를 중계합니다. Kubernetes의 Agent upstream은 Service 8000(컨테이너 8001)입니다. 현재 Docker 단독 실행의 `agent-api:8001`은 컨테이너 직접 주소이므로 구분합니다.
+Nginx 공개 8080은 게임·정적 안내·health를 제공하고 API는 403으로 거부합니다. 비공개 8081은 port-forward 전용이며 Agent API를 중계합니다. Kubernetes의 Agent upstream은 Service 8000(컨테이너 8001)입니다.
 
 게임 `/container-1/game/`와 WS/config 라우팅, JSON이 아닌 프록시 오류를 처리해야 합니다. 공개 API 차단과 비공개 API 동작은 별도로 검증합니다.
