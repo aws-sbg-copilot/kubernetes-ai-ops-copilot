@@ -2,10 +2,10 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { StrictMode } from 'react'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { gameUrl } from './lib/url'
-import { configScenarioHandler, MOCK_TARGET_NAMESPACE } from './mocks/handlers'
+import { chatScenarioHandler, configScenarioHandler, MOCK_TARGET_NAMESPACE } from './mocks/handlers'
 import { server } from './mocks/node'
 
 // API는 개발 Mock과 같은 MSW 핸들러로 응답한다. 기본 config 시나리오는 ok(합성 MOCK_TARGET_NAMESPACE).
@@ -247,5 +247,189 @@ describe('App: 데모 게임 링크 (비공개 모드)', () => {
     await waitForReady()
     expect(screen.getByTestId('game-link-chip')).toHaveAttribute('href', gameUrl())
     expect(screen.queryByTestId('game-link-button')).not.toBeInTheDocument()
+  })
+})
+
+/** 응답을 직접 풀어줄 수 있는 chat 핸들러 (로딩 화면·연타 확인용) */
+function holdChat(scenario: string) {
+  const bodies: unknown[] = []
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  server.use(
+    http.post('/api/chat', async ({ request }) => {
+      bodies.push(await request.json())
+      await gate
+      return undefined // 다음 핸들러(시나리오)로 넘긴다
+    }),
+    chatScenarioHandler(scenario),
+  )
+  return { bodies, release: () => act(async () => release()) }
+}
+
+async function readyApp() {
+  const user = userEvent.setup()
+  render(<App />)
+  await waitForReady()
+  return user
+}
+
+const turns = () => screen.queryAllByTestId('turn')
+const lastTurn = () => turns().at(-1)!
+
+describe('App: 질문 전송 흐름 (POST /api/chat)', () => {
+  it('answered: 질문 → 로딩 → AnswerView·근거·Tool 이력, 경과 시간 표시', async () => {
+    const chat = holdChat('pod_health_check')
+    const user = await readyApp()
+    await user.type(questionBox(), '  backend Pod 상태 알려줘  {Enter}')
+
+    // 로딩 (시안 p.6)
+    await waitFor(() => expect(chat.bodies).toHaveLength(1))
+    expect(lastTurn()).toHaveAttribute('data-status', 'loading')
+    expect(screen.getByTestId('pending-view')).toHaveTextContent('waiting for response')
+    expect(screen.getByTestId('pending-clock').textContent).toMatch(/^\d\d:\d\d$/)
+    expect(screen.getByTestId('status-bar').textContent).toMatch(/running \d+s/)
+    expect(screen.getByTestId('status-detail')).toHaveTextContent('POST /api/chat')
+    expect(runButton()).toHaveTextContent('running')
+    expect(runButton()).toBeDisabled()
+    expect(questionBox()).toBeDisabled()
+    expect(screen.getByTestId('input-hint')).toHaveTextContent('요청 중에는 다시 보낼 수 없어요')
+
+    await chat.release()
+    await waitFor(() => expect(lastTurn()).toHaveAttribute('data-status', 'success'))
+    expect(screen.queryByTestId('pending-view')).not.toBeInTheDocument()
+    const turn = within(lastTurn())
+    expect(turn.getByTestId('status-badge')).toHaveTextContent('✓ answered')
+    expect(turn.getByText(/^HTTP 200 · \d+\.\ds · \d+ tool calls · \d+ evidence$/)).toBeInTheDocument()
+    expect(turn.getByTestId('answer-text')).not.toBeEmptyDOMElement()
+    expect(screen.getByTestId('status-bar').textContent).toMatch(/answered \d+\.\ds/)
+    expect(screen.getByTestId('result-announcer')).toHaveTextContent('answered')
+    // 요청 body는 trim된 질문과 화면에 표시된 namespace
+    expect(chat.bodies).toEqual([{ question: 'backend Pod 상태 알려줘', namespace: MOCK_TARGET_NAMESPACE }])
+    expect(screen.getByTestId('namespace-value')).toHaveTextContent(MOCK_TARGET_NAMESPACE)
+    // 성공: 입력창은 비어 있고 다시 보낼 수 있다
+    expect(questionBox()).toHaveValue('')
+    expect(questionBox()).toBeEnabled()
+  })
+
+  it('insufficient_evidence: 노란 배지와 상태줄', async () => {
+    server.use(chatScenarioHandler('insufficient_evidence'))
+    const user = await readyApp()
+    await user.type(questionBox(), 'demo-app 상태 확인해줘{Enter}')
+    await waitFor(() => expect(lastTurn()).toHaveAttribute('data-status', 'insufficient'))
+    expect(within(lastTurn()).getByTestId('status-badge')).toHaveTextContent('insufficient_evidence')
+    expect(screen.getByTestId('status-bar').textContent).toMatch(/insufficient_evidence \d+\.\ds/)
+  })
+
+  it('버튼·Enter를 연타해도 요청은 1번만 나간다', async () => {
+    const chat = holdChat('pod_health_check')
+    const user = await readyApp()
+    await user.type(questionBox(), 'backend Pod 상태 알려줘')
+    await user.click(runButton())
+    await user.click(runButton())
+    await user.keyboard('{Enter}{Enter}')
+    await chat.release()
+    await waitFor(() => expect(lastTurn()).toHaveAttribute('data-status', 'success'))
+    expect(chat.bodies).toHaveLength(1)
+    expect(turns()).toHaveLength(1)
+  })
+
+  it('이전 질문·결과가 위에 남고 새 결과가 아래에 붙는다 (이전 문맥은 보내지 않음)', async () => {
+    const bodies: unknown[] = []
+    server.events.on('request:start', async ({ request }) => {
+      if (request.method === 'POST') bodies.push(await request.clone().json())
+    })
+    server.use(chatScenarioHandler('pod_health_check'))
+    const user = await readyApp()
+    await user.type(questionBox(), '첫 질문{Enter}')
+    await waitFor(() => expect(lastTurn()).toHaveAttribute('data-status', 'success'))
+    await user.type(questionBox(), '두 번째 질문{Enter}')
+    await waitFor(() => expect(turns()).toHaveLength(2))
+    await waitFor(() => expect(lastTurn()).toHaveAttribute('data-status', 'success'))
+
+    expect(screen.getAllByTestId('turn-question').map((el) => el.textContent)).toEqual(['첫 질문', '두 번째 질문'])
+    expect(bodies).toEqual([
+      { question: '첫 질문', namespace: MOCK_TARGET_NAMESPACE },
+      { question: '두 번째 질문', namespace: MOCK_TARGET_NAMESPACE },
+    ])
+    expect(screen.getByTestId('input-hint')).toHaveTextContent('새로고침하면 대화 기록이 지워져요')
+  })
+
+  it.each([
+    ['chat_error_502', /^✗ error · /, /^HTTP 502 · \d+\.\ds/, 'error 502'],
+    ['proxy_html_502', /^✗ HTTP 오류$/, /^HTTP 502 · /, 'error 502'],
+    ['invalid_json_200', /^✗ 응답 형식 오류$/, /^HTTP 200 · /, 'invalid response'],
+    ['network_error', /^✗ 연결 오류$/, /^응답 없음 · /, 'network error'],
+  ])('오류 %s: error 상태 + 결과 한 줄, 질문은 입력창에 다시 채운다', async (scenario, badge, meta, status) => {
+    server.use(chatScenarioHandler(scenario))
+    const user = await readyApp()
+    await user.type(questionBox(), 'backend Pod 상태 알려줘{Enter}')
+    await waitFor(() => expect(lastTurn()).toHaveAttribute('data-status', 'error'))
+
+    const line = within(lastTurn()).getByTestId('error-line')
+    expect(line.children[0].textContent).toMatch(badge)
+    expect(line.children[1].textContent).toMatch(meta)
+    expect(screen.getByTestId('status-bar')).toHaveTextContent(status)
+    expect(questionBox()).toHaveValue('backend Pod 상태 알려줘')
+    expect(questionBox()).toBeEnabled()
+    expect(screen.getByTestId('input-hint')).toHaveTextContent('보낸 질문은 입력창에 남아 있어요')
+    expect(screen.getByTestId('result-announcer')).toHaveTextContent('요청이 실패했어요')
+  })
+
+  it('스크롤은 결과 영역에서만: 새 결과로 결과 영역만 스크롤하고 페이지는 움직이지 않는다', async () => {
+    const scrolled: Element[] = []
+    const original = Element.prototype.scrollTo
+    Element.prototype.scrollTo = function (this: Element) {
+      scrolled.push(this)
+    } as typeof Element.prototype.scrollTo
+    const windowScroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    try {
+      server.use(chatScenarioHandler('pod_health_check'))
+      const user = await readyApp()
+      await user.type(questionBox(), 'backend Pod 상태 알려줘{Enter}')
+      await waitFor(() => expect(lastTurn()).toHaveAttribute('data-status', 'success'))
+
+      const root = screen.getByRole('region', { name: '결과' })
+      expect(root).toHaveAttribute('data-scroll-root')
+      expect(scrolled.length).toBeGreaterThan(0)
+      expect(scrolled.every((el) => el === root)).toBe(true)
+      expect(windowScroll).not.toHaveBeenCalled()
+      // sr-only(absolute) 알림 문구가 결과 영역 안에 갇혀 바깥 스크롤을 만들지 않는다
+      expect(root).toHaveClass('relative', 'overflow-y-auto', 'min-h-0')
+      expect(root).toContainElement(screen.getByTestId('result-announcer'))
+    } finally {
+      Element.prototype.scrollTo = original
+      windowScroll.mockRestore()
+    }
+  })
+
+  it('config 실패 상태에서는 /api/chat 요청이 나가지 않는다', async () => {
+    server.use(configScenarioHandler('error'))
+    const requests = recordRequests()
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByRole('alert')
+    await user.type(questionBox(), 'backend Pod 상태 알려줘{Enter}')
+    await user.click(runButton())
+    expect(requests.filter((r) => r === 'POST /api/chat')).toEqual([])
+    expect(turns()).toHaveLength(0)
+  })
+
+  it('공개 모드에서는 입력이 꺼지고 /api/chat 요청이 나가지 않는다', async () => {
+    server.use(configScenarioHandler('public'))
+    const requests = recordRequests()
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('status-bar')).toHaveTextContent('public demo'))
+    expect(questionBox()).toBeDisabled()
+    expect(runButton()).toBeDisabled()
+    expect(requests.filter((r) => r === 'POST /api/chat')).toEqual([])
+  })
+
+  it('config 조회 중에는 /api/chat 요청이 나가지 않는다', async () => {
+    holdConfig()
+    const requests = recordRequests()
+    const user = userEvent.setup()
+    render(<App />)
+    await user.type(questionBox(), 'backend Pod 상태 알려줘{Enter}')
+    expect(requests.filter((r) => r === 'POST /api/chat')).toEqual([])
   })
 })

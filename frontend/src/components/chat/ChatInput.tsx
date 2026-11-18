@@ -8,20 +8,23 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { getCaretBlock, type Composition } from '../../lib/caret'
+import { BASE_HINT, EMPTY_HINT } from '../../lib/inputHints'
 import { checkQuestion, MAX_QUESTION_LENGTH } from '../../lib/question'
 
 interface ChatInputProps {
   namespace: string | null
-  disabled?: boolean // 입력 자체를 끈다 (공개 데모 모드, 이슈 8의 질문 처리 중)
+  disabled?: boolean // 입력 자체를 끈다 (공개 데모 모드, 질문 처리 중)
+  busy?: boolean // 질문 처리 중: run 버튼이 "⠹ running"으로 바뀐다 (시안 p.6)
   placeholder?: string
+  // 처음 채워 둘 질문. 오류로 끝난 질문을 다시 채울 때 쓴다(부모가 key를 바꿔 다시 마운트).
+  initialValue?: string
+  // 기본 안내(enter 실행 …) 대신 보여줄 문구. sendBlockedHint가 있으면 그쪽이 우선한다.
+  hint?: string | null
   // 전송을 막는 이유. 값이 있으면 입력은 되지만 실행할 수 없고, 입력창 아래에 이 문구를 보여준다.
   // 예: Namespace 조회 전·실패 (시안 p.1·p.2)
   sendBlockedHint?: string | null
   onSubmit: (question: string) => void
 }
-
-const BASE_HINT = 'enter 실행 · shift+enter 줄바꿈'
-const EMPTY_HINT = `${BASE_HINT} · 비어 있거나 공백만 있으면 실행 버튼이 꺼져요`
 
 // 블록 커서 크기 (시안 03의 커서: 9x18px, 줄 높이 24px 안에서 위 3px)
 const CARET_EMPTY_WIDTH = 9
@@ -30,12 +33,15 @@ const CARET_TOP_OFFSET = 3
 export default function ChatInput({
   namespace,
   disabled = false,
+  busy = false,
   placeholder,
+  initialValue = '',
+  hint = null,
   sendBlockedHint = null,
   onSubmit,
 }: ChatInputProps) {
-  const [value, setValue] = useState('')
-  const [selection, setSelection] = useState({ start: 0, end: 0 })
+  const [value, setValue] = useState(initialValue)
+  const [selection, setSelection] = useState({ start: initialValue.length, end: initialValue.length })
   const [composition, setComposition] = useState<Composition | null>(null)
   const [focused, setFocused] = useState(false)
   const [layoutTick, setLayoutTick] = useState(0) // 폭 변경/폰트 로딩 시 커서 위치 재계산용
@@ -81,6 +87,19 @@ export default function ChatInput({
     const fallbackStart = Math.max(0, e.currentTarget.selectionStart - text.length)
     setComposition((prev) => ({ start: prev?.start ?? fallbackStart, text }))
   }
+
+  // 다시 채운 질문은 커서를 끝에 둔다
+  useEffect(() => {
+    const el = textareaRef.current
+    if (el && initialValue) el.setSelectionRange(initialValue.length, initialValue.length)
+  }, [initialValue])
+
+  // 요청이 끝나 입력이 다시 켜지면 입력창에 focus를 돌려준다 (disabled 동안 focus를 잃음)
+  const wasDisabled = useRef(disabled)
+  useEffect(() => {
+    if (wasDisabled.current && !disabled) textareaRef.current?.focus()
+    wasDisabled.current = disabled
+  }, [disabled])
 
   // 입력창 폭이 바뀌거나 웹폰트가 늦게 로드되면 줄바꿈 위치가 달라지므로 다시 잰다
   useEffect(() => {
@@ -192,18 +211,26 @@ export default function ChatInput({
           <button
             type="submit"
             disabled={!canSubmit}
-            className={`min-h-11 rounded border bg-transparent px-3.5 text-[13px] ${
-              canSubmit
-                ? 'cursor-pointer border-k-green text-k-green'
-                : 'border-k-line-strong text-k-disabled'
+            className={`min-h-11 rounded border px-3.5 text-[13px] ${
+              busy
+                ? 'border-k-yellow/60 bg-k-yellow/10 text-k-yellow'
+                : canSubmit
+                  ? 'cursor-pointer border-k-green bg-transparent text-k-green'
+                  : 'border-k-line-strong bg-transparent text-k-disabled'
             }`}
           >
-            ⏎ run
+            {busy ? (
+              <>
+                <span aria-hidden="true">⠹ </span>running
+              </>
+            ) : (
+              '⏎ run'
+            )}
           </button>
         </div>
       </div>
       <span data-testid="input-hint" className="text-[12px] text-k-muted">
-        {sendBlockedHint ?? (check.length === 0 ? EMPTY_HINT : BASE_HINT)}
+        {sendBlockedHint ?? hint ?? (check.length === 0 ? EMPTY_HINT : BASE_HINT)}
       </span>
     </form>
   )

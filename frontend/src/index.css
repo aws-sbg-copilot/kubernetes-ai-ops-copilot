@@ -41,3 +41,9 @@ body {
   margin: 0;
   background: var(--color-k-bg);
 }
+
+/* 페이지 자체는 스크롤하지 않는다. 스크롤은 AppShell의 결과 영역에서만 생긴다. */
+html,
+body {
+  overflow: hidden;
+}

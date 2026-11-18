@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import type { AnalysisChatResponse } from '../../api/types'
+import { formatSeconds } from '../../lib/elapsed'
 import SectionHeading from './SectionHeading'
 
 // HTTP 200 분석 결과(answered / insufficient_evidence)의 상태 배지와 answer를 표시한다.
@@ -7,13 +8,15 @@ import SectionHeading from './SectionHeading'
 // - 관측 사실/가능한 원인/권장 조치는 answer 안의 자연어라 파싱하지 않고 단일 섹션으로 보여준다.
 // - answered는 "장애 확정"이 아니라 "질문에 답했다"는 뜻이다(정상 조회도 answered).
 // - insufficient_evidence는 녹색·✓ 등 확정 진단처럼 보이는 표현을 쓰지 않는다.
-// - 경과 시간·tool_calls·evidence 목록·trace_id는 이 컴포넌트 범위 밖이다(경과 시간은 이슈 8).
+// - 경과 시간은 프론트에서 잰 값을 받아 "HTTP 200 · 12.4s · …"로 보여준다(시안 p.7). 없으면 생략한다.
+// - tool_calls·evidence 목록·trace_id는 ResultDetails가 표시한다.
 
 interface AnswerViewProps {
   response: AnalysisChatResponse
+  elapsedMs?: number
 }
 
-export default function AnswerView({ response }: AnswerViewProps) {
+export default function AnswerView({ response, elapsedMs }: AnswerViewProps) {
   const insufficient = response.status === 'insufficient_evidence'
   const headingId = useId()
 
@@ -22,7 +25,8 @@ export default function AnswerView({ response }: AnswerViewProps) {
       <div className="flex flex-wrap items-center gap-3">
         <StatusBadge insufficient={insufficient} />
         <span className="text-[13px] text-k-muted">
-          HTTP 200 · {response.tool_calls.length} tool calls · {response.evidence.length} evidence
+          HTTP 200 · {elapsedMs !== undefined && `${formatSeconds(elapsedMs)} · `}
+          {response.tool_calls.length} tool calls · {response.evidence.length} evidence
         </span>
       </div>
 
