@@ -25,6 +25,11 @@ demo:
     repository: copilot-demo
     tag: dev
     pullPolicy: IfNotPresent   # minikube image load로 넣은 이미지를 쓰기 위해 필수
+  allowedOrigins:
+    - http://127.0.0.1          # minikube tunnel 후 Ingress 접속
+    - http://localhost
+    - http://127.0.0.1:18081    # 비공개 port-forward
+    - http://localhost:18081
 
 ingress:
   # minikube ingress 애드온 (minikube addons enable ingress)

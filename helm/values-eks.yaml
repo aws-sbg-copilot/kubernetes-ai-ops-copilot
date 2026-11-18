@@ -36,3 +36,7 @@ demo:
     repository: ghcr.io/aws-sbg-copilot/kubot-demo-app
     tag: "REPLACE_ME"
     pullPolicy: IfNotPresent
+  allowedOrigins:
+    - http://127.0.0.1:18081    # 비공개 port-forward
+    - http://localhost:18081
+    # TODO(#35): 공유 ALB DNS 확인 후 추가 → http://k8s-sbgdemo-xxxx.ap-northeast-2.elb.amazonaws.com

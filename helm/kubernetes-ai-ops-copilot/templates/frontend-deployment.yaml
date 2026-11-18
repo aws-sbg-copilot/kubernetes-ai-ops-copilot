@@ -29,7 +29,8 @@ spec:
         - name: frontend
           image: "{{ .Values.frontend.image.repository }}:{{ .Values.frontend.image.tag }}"
           imagePullPolicy: {{ .Values.frontend.image.pullPolicy }}
-          # nginx-unprivileged: non-root 라 1024 미만 포트를 못 열어 8080 사용 (Service 가 80 으로 노출)
+          # nginx-unprivileged: non-root 라 1024 미만 포트를 못 열어 8080 사용 (Service 80 → 8080, Ingress 연결)
+          # 8081 은 비공개 listener (Service 8081, Ingress 미연결, port-forward 전용)
           ports:
             - containerPort: 8080
             - containerPort: 8081
@@ -39,15 +40,16 @@ spec:
               drop: ["ALL"]
           resources:
             {{- toYaml .Values.frontend.resources | nindent 12 }}
+          # nginx 자체 health (/<namespace>/health). Agent·게임 상태와 무관하게 nginx 생존만 확인
           readinessProbe:
             httpGet:
-              path: /
+              path: "/{{ include "kubot.namespace" . }}/health"
               port: 8080
             initialDelaySeconds: 3
             periodSeconds: 10
           livenessProbe:
             httpGet:
-              path: /
+              path: "/{{ include "kubot.namespace" . }}/health"
               port: 8080
             initialDelaySeconds: 10
             periodSeconds: 20
