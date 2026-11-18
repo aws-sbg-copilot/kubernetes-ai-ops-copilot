@@ -1,0 +1,25 @@
+# 공개 listener: Ingress(ALB) → Service 80 → 8080. 유료 AI API는 차단
+server {
+    listen 8080;
+    include /etc/nginx/kubot/common.conf;
+
+    # '/api' 끝 '/' 없이 잡아서 /api, /api?x, /api/... 전부 차단
+    location ^~ ${APP_PREFIX}/api {
+        return 403;
+    }
+}
+
+# 비공개 listener: Ingress 미연결, kubectl port-forward 전용
+server {
+    listen 8081;
+    include /etc/nginx/kubot/common.conf;
+
+    # ${APP_PREFIX}/api/... → agent-api /api/...
+    location ^~ ${APP_PREFIX}/api/ {
+        proxy_pass http://agent-api:8000/api/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        # Agent Loop 60s, 프론트 timeout 70s보다 길게 → nginx 504가 먼저 나지 않게
+        proxy_read_timeout 90s;
+    }
+}
