@@ -151,11 +151,23 @@ jobs:
           cache: pip
           cache-dependency-path: demo-app/requirements*.txt
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: Install
         run: pip install -r requirements-dev.txt
 
       - name: Test
         run: python -m pytest -q
+
+      - name: JavaScript syntax and tests
+        run: |
+          node --check web/app.js
+          node --check web/connection.mjs
+          node --check web/telemetry.mjs
+          node --check web/urls.mjs
+          node --test tests/test_connection.mjs tests/test_telemetry.mjs tests/test_urls.mjs
 
       - name: Docker build (no push)
         run: docker build -t copilot-demo:ci .

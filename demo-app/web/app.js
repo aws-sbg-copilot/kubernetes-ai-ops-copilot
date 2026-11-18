@@ -1,3 +1,7 @@
+import { loadWebsocketAddress } from "./urls.mjs";
+import { GameConnection, loadNickname, normalizeNickname, saveNickname } from "./connection.mjs";
+import { MemoryDisplay } from "./telemetry.mjs";
+
 const $ = (id) => document.getElementById(id);
 const canvas = $("arena");
 const ctx = canvas.getContext("2d");
@@ -5,9 +9,10 @@ const mini = $("minimap").getContext("2d");
 const palette = ["#c8f76b", "#8acaff", "#ffb888", "#c8a6ff", "#ff92b4", "#6ee7ce"];
 let socket = null, myId = null, state = null, joined = false, connecting = false;
 let width = innerWidth, height = innerHeight, camera = { x: 1200, y: 800, zoom: 0.8 };
-let pointer = null, touch = null, configPromise = null, joinTimer = null;
+let pointer = null, touch = null, noticeTimer = null;
 let devGrowth = false, secretTaps = 0, secretStart = 0;
 const keys = new Set(), drawn = new Map();
+const memoryDisplay = new MemoryDisplay();
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let lastRenderTime = 0;
 $("open-help").addEventListener("click", () => {
@@ -61,76 +66,107 @@ function status(label, mode = "") {
   $("connection").querySelector("span").textContent = label;
 }
 
-async function websocketURL() {
-  if (!configPromise) {
-    configPromise = fetch("/game-config.json", { cache: "no-store" }).then((response) => {
-      if (!response.ok) throw new Error("설정을 불러오지 못했어요.");
-      return response.json();
-    }).catch((error) => { configPromise = null; throw error; });
-  }
-  const config = await configPromise;
-  const url = config.ws_url ? new URL(config.ws_url, location.href) : new URL("/ws", location.href);
-  if (!config.ws_url) {
-    url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-    url.port = String(config.game_port);
-  }
-  if (!["ws:", "wss:"].includes(url.protocol)) throw new Error("게임 서버 주소를 확인해 주세요.");
-  return url.href;
+function updateTelemetry() {
+  const view = memoryDisplay.view(performance.now());
+  $("memory-panel").dataset.tone = view.tone;
+  $("memory-badge").textContent = view.badge;
+  $("memory-headline").hidden = view.percent === null;
+  $("memory-headline").textContent = view.percent === null ? "" : `${Math.round(view.percent)}% 사용`;
+  $("memory-usage").textContent = view.usage;
+  $("memory-limit").textContent = view.limit;
+  $("memory-players").textContent = view.players;
+  $("memory-per-player").textContent = view.perPlayer;
+  $("memory-freshness").textContent = view.freshness;
+  $("memory-freshness").hidden = !view.stale || !view.hasSample;
+  const known = view.percent !== null;
+  $("memory-meter").classList.toggle("unknown", !known);
+  $("memory-fill").style.width = `${known ? Math.min(100, view.percent) : 0}%`;
+  $("memory-meter").setAttribute("aria-valuetext", `${view.badge} · ${view.usage} / ${view.limit}`);
+  if (known) $("memory-meter").setAttribute("aria-valuenow", Math.min(100, view.percent).toFixed(1));
+  else $("memory-meter").removeAttribute("aria-valuenow");
+  $("result-memory").hidden = joined || !view.hasSample;
+  $("result-memory-value").textContent = view.summary;
+  $("result-memory-source").textContent = `${view.source} · 현재 값 아님`;
+}
+setInterval(updateTelemetry, 1000);
+
+async function websocketURL(signal) {
+  return loadWebsocketAddress(document.baseURI, location.href, signal);
 }
 
-$("join-form").addEventListener("submit", async (event) => {
+$("nickname").value = loadNickname();
+const connection = new GameConnection({
+  url: websocketURL,
+  online: navigator.onLine,
+  onStatus({ phase, hadJoined, code, delay }) {
+    socket = null; joined = false;
+    memoryDisplay.disconnect(); updateTelemetry();
+    connecting = phase !== "failed";
+    $("play").disabled = connecting;
+    clearDevMenu(); resetInput();
+    clearTimeout(noticeTimer); $("notice").hidden = true;
+    if (!hadJoined) {
+      status(phase === "connecting" ? "서버 연결 중" : "연결 실패", phase === "failed" ? "offline" : "");
+      if (phase === "failed") $("form-error").textContent = code === 1013
+        ? "지금은 서버에 입장할 수 없어요. 잠시 후 다시 접속해 주세요."
+        : "접속하지 못했어요. 네트워크와 게임 서버 설정을 확인해 주세요.";
+      return;
+    }
+    $("player-count").textContent = `마지막 관측 · ${state?.players.length || 0}명`;
+    $("back").textContent = phase === "failed" ? "입장 화면으로" : "재접속 중단 · 입장 화면으로";
+    if (phase === "failed") {
+      status("재접속 중단", "offline");
+      showResult("CONNECTION CLOSED", "접속을 확인해 주세요.",
+        "서버가 연결을 거부했거나 통신 규칙이 맞지 않아요. 설정을 확인한 뒤 입장 화면에서 다시 접속해 주세요.", false);
+    } else {
+      const offline = phase === "offline";
+      status(offline ? "네트워크 연결 대기" : "자동 재접속 중", "offline");
+      const detail = offline ? "인터넷 연결이 돌아오면 다시 접속해요."
+        : phase === "waiting" ? `${Math.ceil(delay / 1000)}초 후 다시 접속해요.` : "게임 서버에 다시 연결하고 있어요.";
+      showResult("RECONNECTING", "연결이 끊겼어요.",
+        `${detail} 연결되면 같은 닉네임으로 새 게임을 시작해요. 종료 원인은 아직 확인되지 않았어요.`, false);
+    }
+  },
+  onWelcome(data, { reconnected, nickname, socket: ws }) {
+    socket = ws; myId = data.id; joined = true; connecting = false; state = null; drawn.clear();
+    memoryDisplay.reset(); $("memory-panel").hidden = false; updateTelemetry();
+    saveNickname(nickname); $("nickname").value = nickname;
+    clearDevMenu(); devGrowth = data.features?.dev_growth === true;
+    $("mass-trigger").disabled = !devGrowth;
+    $("lobby").hidden = true; $("ranking").hidden = false; $("hud").hidden = false;
+    $("minimap-panel").hidden = false;
+    $("result").hidden = true; $("play").disabled = false; $("back").textContent = "입장 화면으로";
+    $("mass").textContent = "—"; $("shield-note").hidden = true;
+    $("leaders").replaceChildren(); $("player-count").textContent = "게임 상태 수신 중";
+    document.body.classList.add("playing");
+    resetInput(); status("서버 연결됨", "online"); canvas.focus();
+    if (reconnected) {
+      $("notice").textContent = "다시 연결됐어요. 새 게임을 시작해요.";
+      $("notice").hidden = false;
+      noticeTimer = setTimeout(() => { $("notice").hidden = true; }, 4000);
+    }
+  },
+  onState(data) {
+    state = data; updateHUD();
+    if (memoryDisplay.accept(data.telemetry, performance.now())) updateTelemetry();
+  },
+});
+addEventListener("offline", () => connection.setOnline(false));
+addEventListener("online", () => connection.setOnline(true));
+// Close the old socket before a page is cached; reconnect on back/forward return.
+addEventListener("pagehide", () => connection.setOnline(false));
+addEventListener("pageshow", () => connection.setOnline(navigator.onLine));
+
+$("join-form").addEventListener("submit", (event) => {
   event.preventDefault();
   if (connecting || joined) return;
-  const nickname = $("nickname").value.normalize("NFC").trim();
-  if (!nickname || [...nickname].length > 16 || /\p{C}/u.test(nickname)) {
+  const nickname = normalizeNickname($("nickname").value);
+  if (!nickname) {
     $("form-error").textContent = "닉네임은 제어 문자 없이 1~16자로 입력해 주세요."; return;
   }
-  connecting = true; $("play").disabled = true; $("form-error").textContent = "";
+  $("nickname").value = nickname; $("form-error").textContent = "";
   $("nickname").blur();
-  status("서버 연결 중");
-  try {
-    const ws = new WebSocket(await websocketURL());
-    socket = ws;
-    joinTimer = setTimeout(() => { if (socket === ws && !joined) ws.close(); }, 10000);
-    ws.addEventListener("open", () => ws.send(JSON.stringify({ type: "join", nickname })));
-    ws.addEventListener("message", (message) => {
-      if (socket !== ws) return;
-      let data;
-      try { data = JSON.parse(message.data); } catch { ws.close(); return; }
-      if (data.type === "welcome") {
-        clearTimeout(joinTimer);
-        myId = data.id; joined = true; connecting = false; state = null; drawn.clear();
-        clearDevMenu(); devGrowth = data.features?.dev_growth === true;
-        $("mass-trigger").disabled = !devGrowth;
-        $("lobby").hidden = true; $("ranking").hidden = false; $("hud").hidden = false;
-        $("minimap-panel").hidden = false;
-        $("result").hidden = true; $("play").disabled = false;
-        document.body.classList.add("playing");
-        resetInput(); status("서버 연결됨", "online"); canvas.focus();
-      } else if (data.type === "state" && joined) {
-        state = data; updateHUD();
-      }
-    });
-    ws.addEventListener("close", (event) => {
-      if (socket !== ws) return;
-      clearTimeout(joinTimer); socket = null; connecting = false; $("play").disabled = false;
-      clearDevMenu();
-      resetInput(); status("연결 끊김", "offline");
-      if (joined) {
-        joined = false;
-        $("player-count").textContent = `마지막 관측 · ${state?.players.length || 0}명`;
-        showResult("CONNECTION LOST", "연결이 끊겼어요.",
-          "게임 서버와 연결할 수 없어요. 입장 화면에서 다시 접속해 주세요. 종료 원인은 아직 확인되지 않았어요.", false);
-      } else {
-        $("form-error").textContent = event.code === 1013 ? "서버가 가득 찼어요. 잠시 후 다시 접속해 주세요." :
-          "접속하지 못했어요. 게임 서버 실행 상태와 닉네임을 확인해 주세요.";
-      }
-    });
-    ws.addEventListener("error", () => status("연결 확인 중", "offline"));
-  } catch (error) {
-    connecting = false; $("play").disabled = false; status("연결 실패", "offline");
-    $("form-error").textContent = error.message;
-  }
+  connection.start(nickname);
 });
 
 function showResult(label, title, text, canRespawn) {
@@ -171,12 +207,14 @@ $("respawn").addEventListener("click", () => {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "respawn" }));
 });
 $("back").addEventListener("click", () => {
-  const old = socket; socket = null; old?.close();
+  connection.stop(); socket = null;
+  clearTimeout(noticeTimer); $("notice").hidden = true;
   joined = connecting = false; state = null; myId = null; drawn.clear(); resetInput();
+  memoryDisplay.reset(); $("memory-panel").hidden = true; $("result-memory").hidden = true;
   clearDevMenu();
   $("lobby").hidden = false; $("ranking").hidden = true; $("hud").hidden = true;
   $("minimap-panel").hidden = true;
-  $("result").hidden = true; $("play").disabled = false;
+  $("result").hidden = true; $("play").disabled = false; $("back").textContent = "입장 화면으로";
   document.body.classList.remove("playing"); status("입장 대기"); $("nickname").focus();
 });
 
