@@ -3,9 +3,15 @@
 #   requests 합계 210m / 416Mi, limits 합계 750m / 1024Mi — 실측 최적값 아님, 관측 후 조정
 # 환경마다 다른 값은 values-local.yaml / values-eks.yaml 에서 덮어씀.
 
+# MCP 조회 권한(Role/RoleBinding)을 차트가 만들지 여부.
+# 팀 계정으로 Role 생성이 안 되면 false + 운영진이 사전 생성
+rbac:
+  create: true
+
 # MCP Pod 가 사용할 ServiceAccount
 mcp:
   serviceAccount:
+    create: true #false 면 아래 이름의 기존 SA를 참조만 함
     name: kubernetes-mcp-reader
   # MCP 컨테이너 이미지 (EKS에서는 values-eks.yaml에서 레지스트리 경로로 덮어씀)
   image:
