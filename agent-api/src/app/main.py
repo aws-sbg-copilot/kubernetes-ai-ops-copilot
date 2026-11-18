@@ -4,7 +4,8 @@ from contextlib import asynccontextmanager
 from uuid import uuid4
 from fastapi import FastAPI, Request
 from app.agent.schemas import AnalysisProgress
-from app.agent.orchestrator import AgentOrchestrator, UnavailableOrchestrator
+from app.agent.orchestrator import AgentOrchestrator
+from app.agent.runtime import RuntimeOrchestrator
 from app.api.routes.chat import router as chat_router
 from app.api.routes.config import router as config_router
 from app.api.routes.health import router as health_router
@@ -26,7 +27,7 @@ def create_app(
         application.state.orchestrator = (
             orchestrator_factory(settings)
             if orchestrator_factory is not None
-            else UnavailableOrchestrator()
+            else RuntimeOrchestrator(settings)
         )
         try:
             yield

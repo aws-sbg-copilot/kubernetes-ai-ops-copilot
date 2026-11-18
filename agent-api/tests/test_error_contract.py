@@ -20,7 +20,7 @@ EVIDENCE = Evidence(tool="get_pod", resource="Pod/demo/synthetic", field="restar
 
 def make_app(agent=None):
     settings = Settings(llm_model="synthetic", target_namespace="demo",
-                        agent_request_timeout_seconds=0.01, _env_file=None)
+                        openai_api_key=None, agent_request_timeout_seconds=0.01, _env_file=None)
     return create_app(settings_loader=lambda: settings,
                       orchestrator_factory=(lambda _: agent) if agent else None)
 
@@ -168,9 +168,9 @@ def test_dependency_and_http_failures_are_safe(caplog):
         response = client.get("/http")
         assert_error(response, 502, "LLM_UNAVAILABLE")
         assert "x-debug" not in response.headers
-        # The unimplemented Agent is an internal error, not proof of MCP failure.
+        # The default runtime reports a missing LLM key without contacting MCP.
         assert_error(client.post("/api/chat", json={"question": "?", "namespace": "demo"}),
-                     500, "INTERNAL_ERROR")
+                     502, "LLM_UNAVAILABLE")
     assert "synthetic-secret" not in caplog.text
 
 
