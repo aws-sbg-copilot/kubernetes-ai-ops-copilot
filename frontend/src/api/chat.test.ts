@@ -180,6 +180,35 @@ describe('Agent 밖 HTTP 오류 (→ http_error, Agent 오류로 오인하지 �
   })
 })
 
+describe('공개 모드 판별 (403 + X-Kubot-Public-Mode: 1)', () => {
+  it('403 + 헤더 → public_disabled', async () => {
+    server.use(chatScenarioHandler('public_mode_403'))
+    expect(await sendChat(REQUEST)).toEqual({ kind: 'public_disabled', httpStatus: 403 })
+  })
+
+  it('403 + 헤더 없음(HTML) → http_error', async () => {
+    server.use(chatScenarioHandler('proxy_html_403'))
+    expect((await sendChat(REQUEST)).kind).toBe('http_error')
+  })
+
+  it('403 + Agent JSON(FORBIDDEN_NAMESPACE) → agent_error', async () => {
+    server.use(chatScenarioHandler('forbidden_namespace'))
+    const result = expectKind(await sendChat(REQUEST), 'agent_error')
+    expect(result.response.error.code).toBe('FORBIDDEN_NAMESPACE')
+  })
+
+  it('헤더가 있으면 Agent JSON 본문이어도 public_disabled가 우선한다', async () => {
+    const fixture = agentFixtures.find((f) => f.name === 'forbidden_namespace')!
+    useChatResponse(() =>
+      HttpResponse.json(fixture.response as Record<string, unknown>, {
+        status: 403,
+        headers: { 'X-Kubot-Public-Mode': '1' },
+      }),
+    )
+    expect((await sendChat(REQUEST)).kind).toBe('public_disabled')
+  })
+})
+
 describe('연결 문제', () => {
   it('네트워크 단절 → network', async () => {
     server.use(chatScenarioHandler('network_error'))

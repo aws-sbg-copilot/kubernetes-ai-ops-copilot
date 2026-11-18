@@ -3,6 +3,7 @@
 // fixture 시나리오와 이름이 겹치면 안 된다(handlers.test.ts에서 확인).
 
 import { delay, HttpResponse } from 'msw'
+import { PUBLIC_MODE_HEADER } from '../api/http'
 
 // 합성 trace_id. 실제 요청에서 나온 값이 아니다.
 const SYNTHETIC_TRACE_ID = '00000000-0000-4000-8000-000000000000'
@@ -12,12 +13,37 @@ function proxyHtml(status: number, title: string): Response {
   return new HttpResponse(body, { status, headers: { 'Content-Type': 'text/html' } })
 }
 
+// 공개 listener(8080)의 /api/ 차단 응답: 403 + X-Kubot-Public-Mode: 1 (Infra 합의)
+function publicModeBlocked(): Response {
+  const response = proxyHtml(403, 'Forbidden')
+  response.headers.set(PUBLIC_MODE_HEADER, '1')
+  return response
+}
+
+// Agent가 만든 403 오류 JSON (공개 모드 표식 없음). 합성 값.
+function agentForbiddenJson(): Response {
+  return HttpResponse.json(
+    {
+      trace_id: SYNTHETIC_TRACE_ID,
+      status: 'error',
+      answer: '허용되지 않은 Namespace입니다.',
+      evidence: [],
+      tool_calls: [],
+      error: { code: 'FORBIDDEN_NAMESPACE', message: '허용되지 않은 Namespace입니다.' },
+    },
+    { status: 403, headers: { 'X-Trace-ID': SYNTHETIC_TRACE_ID } },
+  )
+}
+
 export const SYNTHETIC_SCENARIOS: Record<string, () => Response | Promise<Response>> = {
   // 프록시 오류 (Agent 오류 JSON이 아님 → http_error)
   proxy_html_403: () => proxyHtml(403, 'Forbidden'),
   proxy_html_502: () => proxyHtml(502, 'Bad Gateway'),
   proxy_html_504: () => proxyHtml(504, 'Gateway Time-out'),
   proxy_empty_502: () => new HttpResponse(null, { status: 502 }),
+
+  // 공개 listener 차단 (→ public_disabled)
+  public_mode_403: publicModeBlocked,
 
   // 2xx인데 형식이 깨진 응답 (→ invalid_response)
   invalid_json_200: () =>
@@ -59,7 +85,9 @@ export const CONFIG_SCENARIOS: Record<string, () => Response | Promise<Response>
     return HttpResponse.json({ target_namespace: MOCK_TARGET_NAMESPACE })
   },
   error: () => proxyHtml(502, 'Bad Gateway'), // Agent가 떠 있지 않음 등
-  forbidden: () => proxyHtml(403, 'Forbidden'), // 공개 listener의 Nginx 차단
+  public: publicModeBlocked, // 공개 listener 차단 → 공개 데모 모드
+  forbidden_plain: () => proxyHtml(403, 'Forbidden'), // 표식 없는 403 → 일반 실패
+  forbidden_json: agentForbiddenJson, // Agent 403 JSON → 일반 실패 (공개 모드 아님)
   invalid: () => HttpResponse.json({ target_namespace: '   ' }), // 200인데 값이 무효
   network: () => HttpResponse.error(),
 }

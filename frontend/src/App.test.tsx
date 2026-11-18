@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { StrictMode } from 'react'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import App from './App'
+import { gameUrl } from './lib/url'
 import { configScenarioHandler, MOCK_TARGET_NAMESPACE } from './mocks/handlers'
 import { server } from './mocks/node'
 
@@ -102,7 +103,8 @@ describe('App: Namespace 조회 (GET /api/config)', () => {
     expect(screen.getByTestId('status-bar')).toHaveTextContent('ns:— │ read-only │ config error')
     expect(screen.getByTestId('input-hint')).toHaveTextContent('Namespace 정보를 불러와야 보낼 수 있어요')
     expect(screen.getByText('kubot:~$')).toBeInTheDocument()
-    expect(document.body).not.toHaveTextContent(MOCK_TARGET_NAMESPACE)
+    expect(screen.getByTestId('namespace-value')).not.toHaveTextContent(MOCK_TARGET_NAMESPACE)
+    expect(screen.queryByText(`${MOCK_TARGET_NAMESPACE}@kubot:~$`)).not.toBeInTheDocument()
 
     await user.type(questionBox(), 'backend Pod 상태 알려줘')
     expect(runButton()).toBeDisabled()
@@ -144,16 +146,17 @@ describe('App: Namespace 조회 (GET /api/config)', () => {
     expect(runButton()).toBeDisabled()
   })
 
-  it('403: forbidden으로 분리, 재조회 버튼 없음, 전송 비활성', async () => {
-    server.use(configScenarioHandler('forbidden'))
-    render(<App />)
-
-    await waitFor(() => expect(chip()).toHaveAttribute('data-status', 'forbidden'))
-    const alert = screen.getByRole('alert')
-    expect(alert).toHaveAttribute('data-status', 'forbidden')
-    expect(within(alert).queryByRole('button')).not.toBeInTheDocument()
-    expect(runButton()).toBeDisabled()
-  })
+  it.each(['forbidden_plain', 'forbidden_json'])(
+    '%s: 표식 없는 403은 공개 모드가 아니라 일반 실패 (다시 시도 가능)',
+    async (scenario) => {
+      server.use(configScenarioHandler(scenario))
+      render(<App />)
+      const alert = await screen.findByRole('alert')
+      expect(within(alert).getByRole('button', { name: /다시 시도/ })).toBeInTheDocument()
+      expect(screen.queryByTestId('mode-chip')).not.toBeInTheDocument()
+      expect(screen.queryByText('공개 데모 화면이에요')).not.toBeInTheDocument()
+    },
+  )
 
   it('StrictMode(개발)에서도 정상적으로 준비된다', async () => {
     render(
@@ -180,5 +183,69 @@ describe('App: 질문 입력', () => {
     await user.type(questionBox(), 'backend Pod 상태 알려줘{Enter}')
     expect(screen.getByText('backend Pod 상태 알려줘')).toBeInTheDocument()
     expect(screen.queryByText('Kubot · Kubernetes AI Ops Copilot')).not.toBeInTheDocument()
+  })
+})
+
+describe('App: 공개 데모 모드 (config 403 + X-Kubot-Public-Mode: 1)', () => {
+  async function renderPublic() {
+    server.use(configScenarioHandler('public'))
+    const requests = recordRequests()
+    render(<App />)
+    await screen.findByText('공개 데모 화면이에요')
+    return requests
+  }
+
+  it('오류가 아닌 안내로 보여준다', async () => {
+    await renderPublic()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: /공개 데모 화면이에요/ })).toHaveTextContent(
+      '이 주소에서는 AI 진단을 사용할 수 없어요.',
+    )
+    expect(screen.getByTestId('mode-chip')).toHaveTextContent('mode: public demo')
+    expect(screen.queryByTestId('namespace-chip')).not.toBeInTheDocument()
+    expect(screen.getByTestId('scope-public')).toHaveTextContent('public demo · AI 진단 비활성')
+    expect(screen.getByText('비공개 시연(port-forward)에서만 사용 가능')).toBeInTheDocument()
+    expect(screen.getByTestId('status-bar')).toHaveTextContent('ns:— │ read-only │ public demo')
+    expect(screen.getByTestId('status-detail')).toHaveTextContent('GET /api/config → 403')
+  })
+
+  it('입력·전송이 꺼지고 재조회 버튼이 없다', async () => {
+    await renderPublic()
+    expect(questionBox()).toBeDisabled()
+    expect(questionBox()).toHaveAttribute('placeholder', '공개 데모에서는 질문을 보낼 수 없어요')
+    expect(runButton()).toBeDisabled()
+    expect(screen.getByTestId('input-hint')).toHaveTextContent('공개 데모 화면이라 질문 전송이 꺼져 있어요')
+    expect(screen.queryByRole('button', { name: /다시 시도/ })).not.toBeInTheDocument()
+  })
+
+  it('/api/config 외에 API 요청을 보내지 않는다 (/api/chat 없음)', async () => {
+    const requests = await renderPublic()
+    expect(requests).toEqual(['GET /api/config'])
+  })
+
+  it('데모 게임 링크(헤더·안내)는 gameUrl()을 새 탭으로 연다', async () => {
+    await renderPublic()
+    for (const id of ['game-link-chip', 'game-link-button']) {
+      const link = screen.getByTestId(id)
+      expect(link).toHaveAttribute('href', gameUrl())
+      expect(link).toHaveAttribute('target', '_blank')
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+    }
+    expect(screen.getByRole('link', { name: /데모 게임 열기/ })).toBeInTheDocument()
+  })
+
+  it('비밀번호·토큰 입력 UI가 없다', async () => {
+    await renderPublic()
+    expect(document.querySelector('input[type="password"]')).toBeNull()
+    expect(screen.getAllByRole('textbox')).toEqual([questionBox()])
+  })
+})
+
+describe('App: 데모 게임 링크 (비공개 모드)', () => {
+  it('config 성공 화면에도 헤더 게임 링크가 있다', async () => {
+    render(<App />)
+    await waitForReady()
+    expect(screen.getByTestId('game-link-chip')).toHaveAttribute('href', gameUrl())
+    expect(screen.queryByTestId('game-link-button')).not.toBeInTheDocument()
   })
 })

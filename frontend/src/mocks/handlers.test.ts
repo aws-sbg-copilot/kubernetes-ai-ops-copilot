@@ -44,13 +44,23 @@ describe('MSW handlers (base /container-1/)', () => {
 
   it.each([
     ['error', 502, 'text/html'],
-    ['forbidden', 403, 'text/html'],
+    ['public', 403, 'text/html'],
+    ['forbidden_plain', 403, 'text/html'],
+    ['forbidden_json', 403, 'application/json'],
     ['invalid', 200, 'application/json'],
   ])('config 시나리오 %s → HTTP %d (%s)', async (name, status, contentType) => {
     configScenario = name
     const res = await fetch(apiUrl('config', BASE))
     expect(res.status).toBe(status)
     expect(res.headers.get('Content-Type')).toContain(contentType)
+  })
+
+  it('config 시나리오 public만 X-Kubot-Public-Mode: 1을 붙인다', async () => {
+    for (const name of ['public', 'forbidden_plain', 'forbidden_json']) {
+      configScenario = name
+      const res = await fetch(apiUrl('config', BASE))
+      expect(res.headers.get('X-Kubot-Public-Mode')).toBe(name === 'public' ? '1' : null)
+    }
   })
 
   it('config 시나리오 network → 연결 실패', async () => {
@@ -123,14 +133,14 @@ describe('config 시나리오', () => {
   it('기본은 ok이고 목록에 있다', () => {
     expect(DEFAULT_CONFIG_SCENARIO).toBe('ok')
     expect(Object.keys(CONFIG_SCENARIOS).sort()).toEqual(
-      ['error', 'forbidden', 'invalid', 'network', 'ok', 'slow'].sort(),
+      ['error', 'forbidden_json', 'forbidden_plain', 'invalid', 'network', 'ok', 'public', 'slow'].sort(),
     )
   })
 
   it.each([
     ['', 'ok'],
     ['?config=', 'ok'],
-    ['?config=forbidden', 'forbidden'],
+    ['?config=public', 'public'],
     ['?scenario=chat_error_504&config=error', 'error'],
   ])('configScenarioFromSearch(%j) → %s', (search, expected) => {
     expect(configScenarioFromSearch(search)).toBe(expected)

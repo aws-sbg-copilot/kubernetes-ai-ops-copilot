@@ -22,6 +22,6 @@ export async function startMockWorker(): Promise<void> {
     onUnhandledRequest: 'bypass', // 폰트·자산 등 /api가 아닌 요청은 그대로 통과
   })
   console.info(
-    '[mock] MSW 사용 중. 주소에 ?scenario=<fixture 이름>, ?config=<ok|slow|error|forbidden|invalid|network>를 붙여 시나리오를 바꿉니다 (README "Mock API" 참고).',
+    '[mock] MSW 사용 중. 주소에 ?scenario=<fixture 이름>, ?config=<ok|slow|error|network|invalid|public|forbidden_plain|forbidden_json>를 붙여 시나리오를 바꿉니다 (README "Mock API" 참고).',
   )
 }

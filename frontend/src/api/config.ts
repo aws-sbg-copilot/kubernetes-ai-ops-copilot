@@ -1,14 +1,15 @@
 // GET /api/config 호출 모듈. 분석 대상 Namespace(target_namespace)를 받는다 (docs/contracts.md 「Namespace 조회」, 2.8).
 // 결과를 kind로 구분해 돌려준다(예외를 던지지 않음).
 //   ok         200 + application/json + target_namespace 검증 통과
-//   forbidden  403. config는 Agent가 Namespace를 검사하지 않으므로 403은 공개 listener의 차단이다(2.9).
-//              재조회해도 바뀌지 않으므로 재시도 버튼을 두지 않는다. 공개 모드 화면은 이슈 13.
-//   failed     그 밖의 non-2xx·HTML·Content-Type 불일치·JSON 파싱 실패·검증 실패·네트워크·타임아웃
+//   public     403 + X-Kubot-Public-Mode: 1. 공개 listener(8080)의 /api/ 차단 → 공개 데모 모드.
+//              재조회해도 바뀌지 않으므로 재조회하지 않는다 (docs/deployment.md 3절).
+//   failed     그 밖의 non-2xx(표식 없는 403·Agent 403 JSON 포함)·HTML·Content-Type 불일치·
+//              JSON 파싱 실패·검증 실패·네트워크·타임아웃
 //   aborted    호출한 쪽이 signal로 취소 (화면 정리 등)
 // 실패해도 demo/default 같은 임의 기본값으로 대체하지 않는다.
 
 import { apiUrl } from '../lib/url'
-import { fetchText, isJsonContentType, parseJson } from './http'
+import { fetchText, isJsonContentType, isPublicModeResponse, parseJson } from './http'
 import { validateConfigResponse } from './validate'
 
 // config는 LLM·MCP·Kubernetes를 호출하지 않고 설정값만 돌려주므로 chat(70초)보다 짧게 둔다.
@@ -24,7 +25,7 @@ export type ConfigFailureReason =
 
 export type ConfigResult =
   | { kind: 'ok'; targetNamespace: string }
-  | { kind: 'forbidden'; httpStatus: 403 }
+  | { kind: 'public'; httpStatus: 403 }
   | { kind: 'failed'; reason: ConfigFailureReason; httpStatus: number | null }
   | { kind: 'aborted' }
 
@@ -46,7 +47,7 @@ export async function getConfig(options: GetConfigOptions = {}): Promise<ConfigR
   }
 
   const { status, headers, text } = result
-  if (status === 403) return { kind: 'forbidden', httpStatus: 403 }
+  if (isPublicModeResponse(status, headers)) return { kind: 'public', httpStatus: 403 }
   if (status !== 200) return { kind: 'failed', reason: 'http', httpStatus: status }
   if (!isJsonContentType(headers.get('Content-Type'))) {
     return { kind: 'failed', reason: 'content_type', httpStatus: status }

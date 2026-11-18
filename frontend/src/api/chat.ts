@@ -6,12 +6,14 @@
 //   http_error       non-2xx인데 Agent 오류 형식이 아님 (Nginx/ALB의 HTML·빈 본문·계약 밖 JSON)
 //                    → Nginx 403은 Agent의 FORBIDDEN_NAMESPACE가 아니다. ChatResponse로 꾸미지 않는다.
 //   invalid_response 2xx인데 Content-Type 불일치 / JSON 파싱 실패 / 계약 검증 실패 → "응답 형식 오류"(FE-10)
+//   public_disabled  403 + X-Kubot-Public-Mode: 1 (공개 listener 차단). 본문과 관계없이 이 표식이 우선한다.
+//                    화면 연결(공개 안내)은 이슈 9
 //   network          fetch 자체 실패 (연결 거부·DNS·CORS·연결 끊김)
 //   timeout          CHAT_TIMEOUT_MS 안에 응답 본문까지 받지 못함
 //   aborted          호출한 쪽이 signal로 취소 (화면 이동 등). 오류로 표시하지 않아도 된다.
 
 import { apiUrl } from '../lib/url'
-import { fetchText, isJsonContentType, parseJson } from './http'
+import { fetchText, isJsonContentType, isPublicModeResponse, parseJson } from './http'
 import type { AnalysisChatResponse, ChatRequest, ErrorChatResponse } from './types'
 import { validateChatResponse } from './validate'
 
@@ -26,6 +28,7 @@ export type InvalidResponseReason = 'content_type' | 'json_parse' | 'schema'
 export type ChatResult =
   | { kind: 'ok'; httpStatus: number; response: AnalysisChatResponse }
   | { kind: 'agent_error'; httpStatus: number; response: ErrorChatResponse }
+  | { kind: 'public_disabled'; httpStatus: 403 }
   | {
       kind: 'http_error'
       httpStatus: number
@@ -59,6 +62,9 @@ function classify(httpStatus: number, headers: Headers, text: string): ChatResul
   const traceId = headers.get('X-Trace-ID')
   const contentType = headers.get('Content-Type')
   const isSuccess = httpStatus >= 200 && httpStatus < 300
+
+  // 공개 listener 차단 표식이 있으면 본문을 보지 않는다 (Agent 오류로 오인하지 않음)
+  if (isPublicModeResponse(httpStatus, headers)) return { kind: 'public_disabled', httpStatus: 403 }
 
   // non-2xx: Agent 오류 JSON이면 agent_error, 그 외(HTML·빈 본문·계약 밖 JSON)는 http_error
   if (!isSuccess) {

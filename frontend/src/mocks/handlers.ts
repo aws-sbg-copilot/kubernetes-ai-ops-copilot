@@ -1,7 +1,7 @@
 // MSW 핸들러. 브라우저(개발 서버, browser.ts)와 Vitest(msw/node)가 같은 핸들러를 쓴다.
 // - /api/chat: 선택한 시나리오의 fixture를 http_status + response 그대로 돌려준다.
 //   fixture가 아닌 이름이면 scenarios.ts의 합성 시나리오(프록시 오류 등)를 쓴다.
-// - /api/config: 선택한 config 시나리오(ok / slow / error / forbidden / invalid / network). ok는 합성 target_namespace.
+// - /api/config: 선택한 config 시나리오(ok / slow / error / network / invalid / public / forbidden_plain / forbidden_json). ok는 합성 target_namespace.
 // 경로는 apiUrl()과 같은 BASE_URL 기준이다 (로컬 /api/..., 배포 base /container-1/ → /container-1/api/...).
 
 import { delay, http, HttpResponse, type HttpHandler, type JsonBodyType } from 'msw'

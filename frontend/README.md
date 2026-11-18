@@ -76,6 +76,7 @@ BASE_PATH=/container-1/ npm run dev:mock   # http://localhost:5173/container-1/
     | --- | --- | --- |
     | `proxy_html_403` / `proxy_html_502` / `proxy_html_504` | Nginx식 HTML 오류 | `http_error` |
     | `proxy_empty_502` | 빈 본문 502 | `http_error` |
+    | `public_mode_403` | HTML 403 + `X-Kubot-Public-Mode: 1` | `public_disabled` |
     | `invalid_json_200` | 200 + 깨진 JSON | `invalid_response` (`json_parse`) |
     | `invalid_schema_200` | 200 + 계약 위반 JSON | `invalid_response` (`schema`) |
     | `html_200` | 200 + HTML | `invalid_response` (`content_type`) |
@@ -90,7 +91,9 @@ BASE_PATH=/container-1/ npm run dev:mock   # http://localhost:5173/container-1/
     | `error` | Nginx식 HTML 502 | 실패 + 다시 시도 |
     | `network` | 연결 실패 | 실패 + 다시 시도 |
     | `invalid` | 200 `{"target_namespace": "   "}` | 실패 + 다시 시도 |
-    | `forbidden` | Nginx식 HTML 403 | 실패 박스, 다시 시도 없음 (공개 모드 화면은 이슈 13) |
+    | `public` | HTML 403 + `X-Kubot-Public-Mode: 1` (공개 listener 차단) | 공개 데모 모드 |
+    | `forbidden_plain` | 표식 없는 HTML 403 | 실패 + 다시 시도 (공개 모드 아님) |
+    | `forbidden_json` | Agent 403 JSON (`FORBIDDEN_NAMESPACE`) | 실패 + 다시 시도 (공개 모드 아님) |
 - Mock 응답에는 실제처럼 짧은 지연이 들어가 로딩 화면을 볼 수 있습니다.
 - **프로덕션 빌드에는 포함되지 않습니다.** `src/mocks/`는 `main.tsx`의 `DEV && VITE_API_MOCK` 조건 안에서만 dynamic import되고, 워커 파일(`mockServiceWorker.js`)은 `public/`에 두지 않고 개발 서버 플러그인(`vite.config.ts`)이 `${base}mockServiceWorker.js`로 제공합니다. `tests/distNoMock.test.ts`가 빌드 결과를 검사합니다.
 - 브라우저에 이전 워커가 남아 Mock이 계속 응답하면 개발자 도구 → Application → Service Workers에서 Unregister합니다.
@@ -103,10 +106,29 @@ BASE_PATH=/container-1/ npm run dev:mock   # http://localhost:5173/container-1/
 | --- | --- | --- | --- |
 | `loading` | 첫 조회·재조회 중 | `namespace: 확인 중...`, `⠹ Namespace 확인 중...` | 불가 (입력은 가능) |
 | `ready` | 200 + JSON + `target_namespace`가 비어 있지 않고 공백만도 아닌 문자열 | `namespace: <받은 값>`, `<값>@kubot:~$` | 가능 |
-| `error` | non-2xx·HTML·Content-Type 불일치·파싱 실패·잘못된 값·네트워크·타임아웃(10초) | `Namespace 정보를 불러올 수 없습니다.` + `↻ 다시 시도` | 불가 |
-| `forbidden` | 403 (공개 listener 차단) | 실패 박스, 다시 시도 없음 | 불가 |
+| `error` | non-2xx(표식 없는 403·Agent 403 JSON 포함)·HTML·Content-Type 불일치·파싱 실패·잘못된 값·네트워크·타임아웃(10초) | `Namespace 정보를 불러올 수 없습니다.` + `↻ 다시 시도` | 불가 |
+| `public` | 403 + `X-Kubot-Public-Mode: 1` (공개 listener 차단) | 공개 데모 안내 (아래) | 불가 (입력도 꺼짐) |
 
 헤더의 `namespace:` 칩은 정보 표시용이며 선택·변경할 수 없습니다. 보조기술과 툴팁에는 `Current Namespace: <값>`으로 읽힙니다. 받은 값을 `/api/chat` 요청에 넣는 것은 이슈 8에서 연결합니다.
+
+### 공개 데모 모드
+
+공개 ALB(HTTP)로 들어오면 Nginx 공개 listener(8080)가 `{base}api/` 전체를 403으로 막습니다([배포 기준](../docs/deployment.md) 3절). Frontend는 **HTTP 403 + 응답 헤더 `X-Kubot-Public-Mode: 1`**(Infra 합의)일 때만 공개 모드로 판단합니다. 같은 번들을 공개(8080)·비공개(8081)가 함께 서비스하므로 빌드 시점이 아니라 이 응답으로 판단합니다.
+
+| 응답 | `getConfig` | `sendChat` |
+| --- | --- | --- |
+| 403 + `X-Kubot-Public-Mode: 1` | `public` | `public_disabled` (화면 연결은 이슈 9) |
+| 403, 헤더 없음 (HTML 등) | `failed` | `http_error` |
+| 403 + Agent JSON | `failed` | `agent_error` |
+
+- 공개 모드 화면: 파란 안내 박스("공개 데모 화면이에요"), `mode: public demo` 칩, 입력·전송 비활성, 다시 시도 없음, `/api/chat`을 호출하지 않습니다. 오류 화면(빨간색)으로 보이지 않게 합니다.
+- 헤더 값은 정확히 `1`이어야 하고, 403이 아니면 헤더가 있어도 무시합니다.
+- **Infra 참고:** Nginx `add_header`는 기본적으로 2xx·3xx에만 붙으므로 403 차단에는 `add_header X-Kubot-Public-Mode 1 always;`처럼 `always`가 필요합니다.
+- 비밀번호·토큰 입력 UI는 없습니다 (HTTP Basic Auth·URL 토큰·번들 키 금지).
+
+### 데모 게임 링크 (`src/components/layout/GameLink.tsx`)
+
+헤더의 `▶ demo game ↗` 칩(공개·비공개 모두)과 공개 모드 안내의 `▶ 데모 게임 열기 ↗` 버튼은 `gameUrl()`(로컬 `/game/`, 배포 `/container-1/game/`)을 새 탭으로 엽니다. 로컬 dev 서버에는 `/game/` 프록시가 없어 열면 404가 날 수 있습니다.
 
 ### `/api/chat` 호출 결과 (`src/api/chat.ts`)
 
@@ -116,6 +138,7 @@ BASE_PATH=/container-1/ npm run dev:mock   # http://localhost:5173/container-1/
 | --- | --- |
 | `ok` | 2xx + `application/json` + 계약 검증 통과 (`answered` / `insufficient_evidence`) |
 | `agent_error` | non-2xx + Agent 오류 JSON (계약 검증 통과). `error.code`·evidence·tool_calls·trace_id 보존 |
+| `public_disabled` | 403 + `X-Kubot-Public-Mode: 1` (공개 listener 차단). 본문보다 우선 |
 | `http_error` | non-2xx인데 Agent 오류 형식이 아님 (HTML·빈 본문·계약 밖 JSON). Nginx 403을 `FORBIDDEN_NAMESPACE`로 꾸미지 않음. 본문은 앞 300자만 `bodyPreview`로 보관 |
 | `invalid_response` | 2xx인데 Content-Type 불일치·JSON 파싱 실패·계약 검증 실패 → "응답 형식 오류". `X-Trace-ID` 헤더가 있으면 `traceId`로 보존 |
 | `network` | 연결 실패 |
