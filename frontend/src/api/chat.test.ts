@@ -3,7 +3,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { chatScenarioHandler } from '../mocks/handlers'
 import { server } from '../mocks/node'
 import { agentFixtures } from '../test-utils/contractFixtures'
-import { BODY_PREVIEW_LIMIT, CHAT_TIMEOUT_MS, isJsonContentType, sendChat, type ChatResult } from './chat'
+import { BODY_PREVIEW_LIMIT, CHAT_TIMEOUT_MS, sendChat, type ChatResult } from './chat'
+import { isJsonContentType } from './http'
 import type { ChatRequest } from './types'
 
 // 합성 요청. namespace는 실제로는 /api/config 값을 쓴다.

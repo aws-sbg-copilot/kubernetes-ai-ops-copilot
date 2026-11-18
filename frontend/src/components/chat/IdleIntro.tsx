@@ -1,8 +1,21 @@
+import type { NamespaceConfig } from '../../hooks/useNamespaceConfig'
+import { namespaceDisplay, type NamespaceTone } from '../../lib/namespaceDisplay'
+import ConfigNotice from './ConfigNotice'
+
 interface IdleIntroProps {
-  namespace: string | null
+  config: NamespaceConfig
+  onRetryConfig: () => void
 }
 
-export default function IdleIntro({ namespace }: IdleIntroProps) {
+const SCOPE_VALUE_CLASS: Record<NamespaceTone, string> = {
+  value: 'text-k-yellow',
+  pending: 'text-k-muted',
+  error: 'text-k-red',
+}
+
+export default function IdleIntro({ config, onRetryConfig }: IdleIntroProps) {
+  const { text, tone } = namespaceDisplay(config)
+
   return (
     <div className="flex flex-col gap-7 leading-[1.7]">
       <div className="flex flex-col gap-1">
@@ -12,10 +25,16 @@ export default function IdleIntro({ namespace }: IdleIntroProps) {
         </p>
       </div>
 
+      <ConfigNotice config={config} onRetry={onRetryConfig} />
+
       <dl className="grid grid-cols-[72px_1fr] gap-x-4 gap-y-1">
         <dt className="text-k-muted">scope</dt>
         <dd>
-          namespace=<span className="text-k-yellow">{namespace ?? '…'}</span> · single cluster
+          namespace=
+          <span data-testid="scope-namespace" className={SCOPE_VALUE_CLASS[tone]}>
+            {text}
+          </span>{' '}
+          · single cluster
         </dd>
         <dt className="text-k-muted">mode</dt>
         <dd>

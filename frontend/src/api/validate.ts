@@ -8,6 +8,7 @@ import {
   TOOL_NAMES,
   TOOL_STATUSES,
   type ChatResponse,
+  type ConfigResponse,
 } from './types'
 
 export type ValidationResult<T> = { ok: true; value: T } | { ok: false; errors: string[] }
@@ -122,4 +123,19 @@ export function validateChatResponse(
 
   if (errors.length > 0) return { ok: false, errors }
   return { ok: true, value: body as unknown as ChatResponse }
+}
+
+/**
+ * GET /api/config 응답 본문을 검증한다 (docs/contracts.md 「Namespace 조회」).
+ * target_namespace는 비어 있지 않고 공백만도 아닌 문자열이어야 한다. 값은 바꾸지 않고 그대로 쓴다.
+ * 다른 필드는 무시한다.
+ */
+export function validateConfigResponse(body: unknown): ValidationResult<ConfigResponse> {
+  if (!isObject(body)) return { ok: false, errors: ['응답 본문이 JSON 객체가 아님'] }
+  const value = body.target_namespace
+  if (typeof value !== 'string') return { ok: false, errors: ['target_namespace: 문자열이 아님'] }
+  if (value.trim().length === 0) {
+    return { ok: false, errors: ['target_namespace: 비어 있거나 공백만 있음'] }
+  }
+  return { ok: true, value: { target_namespace: value } }
 }
