@@ -94,3 +94,9 @@ demo:
   access:
     webPort: 8090
     gamePort: 8091
+
+# 외부 진입점 (frontend 공개 포트 80만 연결). 로컬은 nginx, EKS는 values-eks.yaml에서 alb로 덮어씀
+ingress:
+  enabled: true
+  className: nginx
+  annotations: {}

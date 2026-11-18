@@ -25,3 +25,7 @@ demo:
     repository: copilot-demo
     tag: dev
     pullPolicy: IfNotPresent   # minikube image load로 넣은 이미지를 쓰기 위해 필수
+
+ingress:
+  # minikube ingress 애드온 (minikube addons enable ingress)
+  className: nginx
