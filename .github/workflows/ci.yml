@@ -60,13 +60,33 @@ jobs:
 
       - name: helm lint
         run: |
-          helm lint helm/kubernetes-ai-ops-copilot -f helm/values-local.yaml
-          helm lint helm/kubernetes-ai-ops-copilot -f helm/values-eks.yaml
+          helm lint helm/kubernetes-ai-ops-copilot -n container-1 -f helm/values-local.yaml
+          helm lint helm/kubernetes-ai-ops-copilot -n container-1 -f helm/values-eks.yaml
 
+      # 실제 배포와 같은 조건(릴리스 app, namespace container-1)으로 렌더링해 결과를 검사에 사용
       - name: helm template
         run: |
-          helm template test helm/kubernetes-ai-ops-copilot -f helm/values-local.yaml > /dev/null
-          helm template test helm/kubernetes-ai-ops-copilot -f helm/values-eks.yaml > /dev/null
+          mkdir -p rendered
+          helm template app helm/kubernetes-ai-ops-copilot -n container-1 -f helm/values-local.yaml > rendered/local.yaml
+          helm template app helm/kubernetes-ai-ops-copilot -n container-1 -f helm/values-eks.yaml > rendered/eks.yaml
+          # RBAC를 운영진 사전 생성으로 돌렸을 때도 렌더링되는지
+          helm template app helm/kubernetes-ai-ops-copilot -n container-1 -f helm/values-eks.yaml \
+            --set rbac.create=false --set mcp.serviceAccount.create=false > /dev/null
+
+      # 공유 EKS 정책(3·4주차 워크북)에 걸리는 리소스·설정이 있으면 실패
+      - name: 공유 EKS 정책 검사
+        run: |
+          fail=0
+          check() { if grep -nE "$1" rendered/*.yaml; then echo "::error::금지: $2"; fail=1; fi; }
+          check '^kind: (Namespace|ClusterRole|ClusterRoleBinding|CustomResourceDefinition|PersistentVolume|StorageClass|IngressClass)$' '클러스터 범위 리소스'
+          check 'type: (LoadBalancer|NodePort)' 'ClusterIP 외 Service 타입'
+          check 'externalIPs|hostNetwork|hostPath|privileged: true' '보안 정책 위반'
+          check '^\s+(- host:|host:|tls:|defaultBackend:)' 'Ingress host/tls/defaultBackend'
+          check 'image: .*:latest"?$' 'latest 태그'
+          if grep -nE '^\s+namespace:' rendered/*.yaml | grep -v 'container-1'; then
+            echo "::error::금지: container-1 밖 namespace"; fail=1
+          fi
+          exit $fail
 
   kubernetes-mcp:
     needs: changes
