@@ -14,7 +14,8 @@ npm run dev        # http://localhost:5173
 
 | 명령 | 용도 |
 | --- | --- |
-| `npm run dev` | Vite 개발 서버 |
+| `npm run dev` | Vite 개발 서버 (`/api`는 실제 Agent로 프록시) |
+| `npm run dev:mock` | Vite 개발 서버 + Mock API(MSW). Agent 없이 fixture로 화면 개발 |
 | `npm test` | Vitest 1회 실행 (`vitest run`, CI용) |
 | `npm run test:watch` | Vitest watch 모드 |
 | `npm run build` | 타입 검사(`tsc -b`) + 프로덕션 빌드 → `dist/` |
@@ -56,6 +57,49 @@ BASE_PATH=/container-1/ npm run dev     # http://localhost:5173/container-1/
 - `tests/viteProxy.test.ts`가 실제 `vite.config.ts`로 dev 서버를 띄워 base 유무별 경로 전달을 검증합니다.
 - 로컬 dev 서버에는 게임(`/game/`) 프록시가 없습니다.
 
+## Mock API (MSW)
+
+Agent 없이 `tests/contracts/fixtures/`의 응답(HTTP 상태 + 본문)을 그대로 재현합니다.
+
+```bash
+npm run dev:mock                      # http://localhost:5173  (기본 시나리오: oomkilled_diagnosis)
+BASE_PATH=/container-1/ npm run dev:mock   # http://localhost:5173/container-1/
+```
+
+- **켜지는 조건:** 개발 서버이고 `VITE_API_MOCK=true`일 때만 동작합니다. `npm run dev:mock`(= `vite --mode mock`)이 이 값을 켭니다. 기본 `npm run dev`는 꺼져 있어 `/api`가 실제 Agent(`API_PROXY_TARGET`, 기본 `http://localhost:8000`)로 갑니다.
+- **실제 Agent에 연결:** Mock을 끄고 `npm run dev`로 실행합니다. 주소가 다르면 `API_PROXY_TARGET=http://localhost:9000 npm run dev`.
+- **시나리오 전환:** 페이지 주소에 `?scenario=<이름>`을 붙이고 다시 질문합니다. 요청할 때마다 현재 주소를 읽으므로 새로고침하지 않아도 됩니다. 모르는 이름이면 콘솔 경고 후 기본 시나리오로 응답합니다.
+  - fixture 이름 (파일명에서 `.json`을 뺀 것): 예 `?scenario=insufficient_evidence`, `?scenario=chat_error_502_with_progress`, `?scenario=forbidden_namespace`
+  - 합성 시나리오 (`src/mocks/scenarios.ts`, fixture에 없는 Agent 밖 응답):
+
+    | 이름 | 응답 | `sendChat` 결과 |
+    | --- | --- | --- |
+    | `proxy_html_403` / `proxy_html_502` / `proxy_html_504` | Nginx식 HTML 오류 | `http_error` |
+    | `proxy_empty_502` | 빈 본문 502 | `http_error` |
+    | `invalid_json_200` | 200 + 깨진 JSON | `invalid_response` (`json_parse`) |
+    | `invalid_schema_200` | 200 + 계약 위반 JSON | `invalid_response` (`schema`) |
+    | `html_200` | 200 + HTML | `invalid_response` (`content_type`) |
+    | `network_error` | 연결 실패 | `network` |
+    | `no_response` | 응답 없음 (70초 뒤 timeout) | `timeout` |
+- `GET /api/config`는 합성 값 `{"target_namespace": "demo"}`를 돌려줍니다.
+- Mock 응답에는 실제처럼 짧은 지연이 들어가 로딩 화면을 볼 수 있습니다.
+- **프로덕션 빌드에는 포함되지 않습니다.** `src/mocks/`는 `main.tsx`의 `DEV && VITE_API_MOCK` 조건 안에서만 dynamic import되고, 워커 파일(`mockServiceWorker.js`)은 `public/`에 두지 않고 개발 서버 플러그인(`vite.config.ts`)이 `${base}mockServiceWorker.js`로 제공합니다. `tests/distNoMock.test.ts`가 빌드 결과를 검사합니다.
+- 브라우저에 이전 워커가 남아 Mock이 계속 응답하면 개발자 도구 → Application → Service Workers에서 Unregister합니다.
+
+### `/api/chat` 호출 결과 (`src/api/chat.ts`)
+
+`sendChat(request, { signal? })`은 예외를 던지지 않고 `kind`로 구분한 결과를 돌려줍니다. 타임아웃은 70초(`CHAT_TIMEOUT_MS`)입니다.
+
+| kind | 조건 |
+| --- | --- |
+| `ok` | 2xx + `application/json` + 계약 검증 통과 (`answered` / `insufficient_evidence`) |
+| `agent_error` | non-2xx + Agent 오류 JSON (계약 검증 통과). `error.code`·evidence·tool_calls·trace_id 보존 |
+| `http_error` | non-2xx인데 Agent 오류 형식이 아님 (HTML·빈 본문·계약 밖 JSON). Nginx 403을 `FORBIDDEN_NAMESPACE`로 꾸미지 않음. 본문은 앞 300자만 `bodyPreview`로 보관 |
+| `invalid_response` | 2xx인데 Content-Type 불일치·JSON 파싱 실패·계약 검증 실패 → "응답 형식 오류". `X-Trace-ID` 헤더가 있으면 `traceId`로 보존 |
+| `network` | 연결 실패 |
+| `timeout` | 70초 안에 본문까지 받지 못함 |
+| `aborted` | 호출한 쪽이 `signal`로 취소 |
+
 ## Docker로 실행
 
 node로 빌드한 정적 파일을 nginx로 서빙하고, `/api` 요청은 `agent-api:8001`로 경로 그대로 프록시한다 (`nginx.conf`).
@@ -80,6 +124,8 @@ curl localhost:8080/api/config   # agent-api 응답이 오면 프록시 정상
 - 환경: jsdom, setup: `src/test/setup.ts` (`@testing-library/jest-dom` matcher 등록)
 - 컴포넌트 테스트: `src/**/*.test.tsx`
 - 설정/Node 테스트: `tests/` (`tsconfig.node.json`에 포함)
+- API 호출 테스트는 개발 Mock과 같은 핸들러를 `msw/node`로 씁니다 (`src/mocks/node.ts`). 시나리오는 `server.use(chatScenarioHandler('이름'))`로 바꿉니다.
+- fixture는 `src/mocks/fixtures.ts`가 읽고, 테스트는 `src/test-utils/contractFixtures.ts`(`getChatFixture` 등)를 씁니다. 앱 코드는 `src/mocks`를 `main.tsx`의 조건부 dynamic import로만 부를 수 있습니다 (`tests/appImportBoundary.test.ts`).
 
 ## 비밀값
 
