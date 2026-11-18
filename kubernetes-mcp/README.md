@@ -80,3 +80,45 @@ Agent 담당자에게 이 계약 사용 여부를 확인받고, 최신 `docs/con
 [공유 배포 기준](../docs/deployment.md)을 따릅니다. 기존 차트의 `demo` 기본값은 후속 수정 대상입니다. release Namespace에서 Agent/MCP/RBAC를 일치시킵니다.
 
 팀 자격증명의 RBAC 생성 권한이 부족하면 운영진이 사전 생성한 최소 권한 SA/Role/Binding을 참조합니다. kubeconfig를 Pod에 넣거나 권한을 확대하지 않습니다. `/mcp`와 `/health`는 내부 경로를 유지하며 ALB에 노출하지 않습니다.
+
+## HTTP Transport 보안 및 Service DNS 설정
+
+MCP Server는 DNS Rebinding 방어 기능을 활성화하고, 허용된 Host 및 Origin을 통해서만 MCP 요청을 처리한다.
+
+### Namespace 기반 Host Allowlist
+
+Kubernetes 내부에서는 ServiceAccount의 Namespace 파일을 읽어 MCP Server가 실제 배포된 Namespace를 확인한다.
+
+- Namespace 파일: `/var/run/secrets/kubernetes.io/serviceaccount/namespace`
+- 조회 대상 Namespace: `TARGET_NAMESPACE` 환경변수
+- MCP Service 이름: `kubernetes-mcp`
+- MCP Service 포트: `8000`
+
+MCP Server가 `container-1` Namespace에 배포되면 다음 Host가 허용된다.
+
+- `kubernetes-mcp:8000`
+- `kubernetes-mcp.container-1:8000`
+- `kubernetes-mcp.container-1.svc:8000`
+- `kubernetes-mcp.container-1.svc.cluster.local:8000`
+
+Namespace를 하드코딩하지 않으므로 다른 Namespace에도 동일한 코드를 배포할 수 있다. FQDN은 기본 Kubernetes DNS 도메인인 `cluster.local`을 기준으로 한다.
+
+### 보안 정책
+
+- 기존 localhost 및 Port Forwarding 접속 허용 유지
+- DNS Rebinding 방어 기능 활성화 유지
+- 허용되지 않은 Host 요청은 HTTP 421 반환
+- 허용되지 않은 Origin 요청은 HTTP 403 반환
+- MCP Tool 호출 시 TARGET_NAMESPACE 접근 제한 유지
+- Kubernetes ServiceAccount 및 RBAC 조회 권한 제한 유지
+
+Host 검증은 Kubernetes 접근 권한을 대신하지 않으며, 실제 리소스 접근은 Namespace 검증 및 RBAC를 통해 제한한다.
+
+### 회귀 테스트
+
+`python -m pytest -v`
+
+- 로컬 및 Kubernetes Namespace별 Host Allowlist 검증
+- 잘못된 Namespace 설정 검증
+- 비인가 Host 및 Origin 차단 검증
+- MCP Tool 6개에 대한 대상 Namespace 접근 제한 검증

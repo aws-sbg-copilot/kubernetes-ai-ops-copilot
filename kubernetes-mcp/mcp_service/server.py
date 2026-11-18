@@ -6,6 +6,9 @@ control on expected application faults.
 """
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import json
 import os
 from functools import lru_cache
@@ -98,25 +101,62 @@ server = Server(
     on_call_tool=call_tool,
 )
 
-transport_security = TransportSecuritySettings(
-    enable_dns_rebinding_protection=True,
-    allowed_hosts=[
+def _service_namespace(
+    namespace_file: Path = Path(
+        "/var/run/secrets/kubernetes.io/serviceaccount/namespace"
+    ),
+) -> str | None:
+    """Read the actual Namespace of the MCP Server Pod."""
+    try:
+        return namespace_file.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        # Local development outside Kubernetes.
+        return None
+
+
+def _build_transport_security(
+    service_namespace: str | None,
+) -> TransportSecuritySettings:
+    """Allow local access and the MCP Service's internal DNS names."""
+
+    allowed_hosts = [
         # Local development and port forwarding
         "127.0.0.1:*",
         "localhost:*",
         "[::1]:*",
 
-        # Kubernetes internal Service DNS
+        # Kubernetes internal short Service DNS
         "kubernetes-mcp:8000",
-        "kubernetes-mcp.copilot-system:8000",
-        "kubernetes-mcp.copilot-system.svc:8000",
-        "kubernetes-mcp.copilot-system.svc.cluster.local:8000",
-    ],
-    allowed_origins=[
-        "http://127.0.0.1:*",
-        "http://localhost:*",
-        "http://[::1]:*",
-    ],
+    ]
+
+    if service_namespace is not None:
+        if not re.fullmatch(
+            r"[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?",
+            service_namespace,
+        ):
+            raise ValueError("Invalid MCP Service Namespace")
+
+        service_dns = f"kubernetes-mcp.{service_namespace}"
+
+        allowed_hosts.extend([
+            f"{service_dns}:8000",
+            f"{service_dns}.svc:8000",
+            f"{service_dns}.svc.cluster.local:8000",
+        ])
+
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=allowed_hosts,
+        allowed_origins=[
+            "http://127.0.0.1:*",
+            "http://localhost:*",
+            "http://[::1]:*",
+        ],
+    )
+
+
+transport_security = _build_transport_security(
+    _service_namespace()
 )
 
 app = server.streamable_http_app(

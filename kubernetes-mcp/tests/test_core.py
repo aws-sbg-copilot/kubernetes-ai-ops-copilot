@@ -205,3 +205,67 @@ def test_missing_status_does_not_fabricate_oom(env):
     core.pod.status=ns(phase="Pending",container_statuses=None)
     out=svc.call("get_pod",namespace="demo",pod_name="backend-abc123")
     assert out["data"]["containers"][0]["lastTerminationReason"] is None
+
+@pytest.mark.parametrize(
+    "tool, arguments",
+    [
+        ("list_pods", {}),
+        ("get_pod", {
+            "pod_name": "backend-abc123",
+        }),
+        ("get_pod_logs", {
+            "pod_name": "backend-abc123",
+            "container": "backend",
+            "previous": True,
+        }),
+        ("list_events", {}),
+        ("get_deployment", {
+            "deployment_name": "backend",
+        }),
+        ("get_replicasets", {
+            "deployment_name": "backend",
+        }),
+    ],
+)
+def test_container1_namespace_scope(tool, arguments):
+    core, apps = FakeCore(), FakeApps()
+
+    svc = KubernetesTools(
+        core, apps, "container-1"
+    )
+
+    # Every Tool must reject other Namespaces
+    # before calling the Kubernetes API.
+    for denied_namespace in (
+        "demo",
+        "default",
+        "kube-system",
+    ):
+        denied = svc.call(
+            tool,
+            namespace=denied_namespace,
+            **arguments,
+        )
+
+        assert denied["ok"] is False
+        assert denied["error"]["code"] == "FORBIDDEN"
+        assert core.calls == []
+        assert apps.calls == []
+
+    # The configured Namespace must remain accessible.
+    allowed = svc.call(
+        tool,
+        namespace="container-1",
+        **arguments,
+    )
+
+    assert allowed["ok"] is True
+    assert allowed["namespace"] == "container-1"
+
+    calls = core.calls + apps.calls
+
+    assert calls
+    assert all(
+        kwargs["namespace"] == "container-1"
+        for _, kwargs in calls
+    )
