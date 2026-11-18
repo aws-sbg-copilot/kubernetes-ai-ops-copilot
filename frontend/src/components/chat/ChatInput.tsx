@@ -12,7 +12,8 @@ import { checkQuestion, MAX_QUESTION_LENGTH } from '../../lib/question'
 
 interface ChatInputProps {
   namespace: string | null
-  disabled?: boolean // 이슈 8에서 사용 (질문 처리 중 입력 잠금)
+  disabled?: boolean // 입력 자체를 끈다 (공개 데모 모드, 이슈 8의 질문 처리 중)
+  placeholder?: string
   // 전송을 막는 이유. 값이 있으면 입력은 되지만 실행할 수 없고, 입력창 아래에 이 문구를 보여준다.
   // 예: Namespace 조회 전·실패 (시안 p.1·p.2)
   sendBlockedHint?: string | null
@@ -29,6 +30,7 @@ const CARET_TOP_OFFSET = 3
 export default function ChatInput({
   namespace,
   disabled = false,
+  placeholder,
   sendBlockedHint = null,
   onSubmit,
 }: ChatInputProps) {
@@ -125,7 +127,10 @@ export default function ChatInput({
       }}
     >
       <div className="flex flex-wrap items-start gap-3">
-        <label htmlFor={inputId} className="leading-6 font-semibold whitespace-nowrap text-k-green">
+        <label
+          htmlFor={inputId}
+          className={`leading-6 font-semibold whitespace-nowrap ${disabled ? 'text-k-green/50' : 'text-k-green'}`}
+        >
           {namespace ? `${namespace}@kubot:~$` : 'kubot:~$'}
         </label>
         <div className="relative min-w-0 flex-[1_1_280px] overflow-hidden">
@@ -137,6 +142,7 @@ export default function ChatInput({
             autoFocus
             value={value}
             disabled={disabled}
+            placeholder={placeholder}
             onChange={(e) => {
               setValue(e.target.value)
               syncSelection(e.target)
@@ -155,7 +161,7 @@ export default function ChatInput({
               syncSelection(e.currentTarget)
             }}
             onKeyDown={handleKeyDown}
-            className="block w-full resize-none border-0 bg-transparent font-kr text-[15px] leading-6 text-k-text caret-transparent outline-none"
+            className="block w-full resize-none border-0 bg-transparent font-kr text-[15px] leading-6 text-k-text caret-transparent outline-none placeholder:text-k-muted disabled:cursor-not-allowed"
           />
           {/* 커서 위치 측정용. 화면에는 보이지 않는다 */}
           <div

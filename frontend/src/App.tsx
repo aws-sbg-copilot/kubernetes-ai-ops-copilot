@@ -6,12 +6,14 @@ import AppShell from './components/layout/AppShell'
 import Header from './components/layout/Header'
 import StatusBar from './components/layout/StatusBar'
 import { useNamespaceConfig } from './hooks/useNamespaceConfig'
-import { sendBlockedHint } from './lib/namespaceDisplay'
+import { PUBLIC_MODE_PLACEHOLDER, sendBlockedHint } from './lib/namespaceDisplay'
 
 export default function App() {
   // 분석 대상 Namespace는 GET /api/config 응답에서만 온다. 조회 성공(ready) 전에는 전송할 수 없다.
   const { config, canSend, retry } = useNamespaceConfig()
   const namespace = config.status === 'ready' ? config.namespace : null
+  // 공개 데모 모드(공개 listener 403 + 표식)는 입력 자체를 끈다. /api/chat을 호출하지 않는다.
+  const isPublicMode = config.status === 'public'
 
   const [messages, setMessages] = useState<Message[]>([])
   const nextId = useRef(1)
@@ -26,7 +28,13 @@ export default function App() {
     <AppShell
       header={<Header config={config} />}
       input={
-        <ChatInput namespace={namespace} sendBlockedHint={sendBlockedHint(config)} onSubmit={handleSubmit} />
+        <ChatInput
+          namespace={namespace}
+          disabled={isPublicMode}
+          placeholder={isPublicMode ? PUBLIC_MODE_PLACEHOLDER : undefined}
+          sendBlockedHint={sendBlockedHint(config)}
+          onSubmit={handleSubmit}
+        />
       }
       footer={<StatusBar config={config} />}
     >

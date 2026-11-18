@@ -19,6 +19,14 @@ export function isJsonContentType(contentType: string | null): boolean {
   return contentType.split(';')[0].trim().toLowerCase() === 'application/json'
 }
 
+// 공개 listener(Nginx 8080)가 /api/ 차단 응답에 붙이는 표식 (Infra 합의, docs/deployment.md 3절).
+// HTTP 403 + 이 헤더 값이 정확히 '1'일 때만 공개 모드로 본다. 헤더 없는 403은 공개 모드가 아니다.
+export const PUBLIC_MODE_HEADER = 'X-Kubot-Public-Mode'
+
+export function isPublicModeResponse(status: number, headers: Headers): boolean {
+  return status === 403 && headers.get(PUBLIC_MODE_HEADER)?.trim() === '1'
+}
+
 export type ParsedJson = { ok: true; value: unknown } | { ok: false }
 
 export function parseJson(text: string): ParsedJson {

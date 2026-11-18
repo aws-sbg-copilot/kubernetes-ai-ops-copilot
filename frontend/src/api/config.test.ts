@@ -43,15 +43,34 @@ describe('성공 (→ ok)', () => {
   })
 })
 
-describe('403 (→ forbidden, 실패와 구분)', () => {
-  it('Nginx HTML 403', async () => {
-    server.use(configScenarioHandler('forbidden'))
-    expect(await getConfig()).toEqual({ kind: 'forbidden', httpStatus: 403 })
+describe('공개 모드 판별 (403 + X-Kubot-Public-Mode: 1)', () => {
+  it('403 + 헤더 → public', async () => {
+    server.use(configScenarioHandler('public'))
+    expect(await getConfig()).toEqual({ kind: 'public', httpStatus: 403 })
   })
 
-  it('JSON 403도 forbidden', async () => {
-    useConfigResponse(() => HttpResponse.json({ detail: 'x' }, { status: 403 }))
-    expect((await getConfig()).kind).toBe('forbidden')
+  it('403 + 헤더 없음(HTML) → failed (공개 모드로 오인하지 않음)', async () => {
+    server.use(configScenarioHandler('forbidden_plain'))
+    expect(await getConfig()).toEqual({ kind: 'failed', reason: 'http', httpStatus: 403 })
+  })
+
+  it('403 + Agent JSON → failed (공개 모드로 오인하지 않음)', async () => {
+    server.use(configScenarioHandler('forbidden_json'))
+    expect(await getConfig()).toEqual({ kind: 'failed', reason: 'http', httpStatus: 403 })
+  })
+
+  it.each(['0', 'true', ''])('헤더 값이 "1"이 아니면(%j) 공개 모드가 아니다', async (value) => {
+    useConfigResponse(
+      () => new HttpResponse(null, { status: 403, headers: { 'X-Kubot-Public-Mode': value } }),
+    )
+    expect((await getConfig()).kind).toBe('failed')
+  })
+
+  it('403이 아니면 헤더가 있어도 공개 모드가 아니다', async () => {
+    useConfigResponse(
+      () => new HttpResponse(null, { status: 502, headers: { 'X-Kubot-Public-Mode': '1' } }),
+    )
+    expect((await getConfig()).kind).toBe('failed')
   })
 })
 

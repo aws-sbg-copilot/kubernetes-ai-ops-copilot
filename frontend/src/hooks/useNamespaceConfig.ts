@@ -5,14 +5,14 @@ import { getConfig } from '../api/config'
 // - loading   첫 조회·재조회 중. 전송 불가
 // - ready     받은 target_namespace를 그대로 저장. 이 상태에서만 전송 가능
 // - error     조회 실패. 재조회 가능, 전송 불가
-// - forbidden 403(공개 listener 차단). 재조회해도 바뀌지 않으므로 재조회 없음, 전송 불가 (화면은 이슈 13)
+// - public    공개 데모 모드 (403 + X-Kubot-Public-Mode: 1). 재조회 없음, 입력·전송 불가
 // 어떤 경우에도 임의 기본값(demo, default 등)으로 대체하지 않는다.
 
 export type NamespaceConfig =
   | { status: 'loading' }
   | { status: 'ready'; namespace: string }
   | { status: 'error' }
-  | { status: 'forbidden' }
+  | { status: 'public' }
 
 export interface UseNamespaceConfig {
   config: NamespaceConfig
@@ -34,8 +34,8 @@ export function useNamespaceConfig(): UseNamespaceConfig {
         case 'ok':
           setConfig({ status: 'ready', namespace: result.targetNamespace })
           break
-        case 'forbidden':
-          setConfig({ status: 'forbidden' })
+        case 'public':
+          setConfig({ status: 'public' })
           break
         case 'failed':
           setConfig({ status: 'error' })
