@@ -38,6 +38,7 @@ function agentForbiddenJson(): Response {
 export const SYNTHETIC_SCENARIOS: Record<string, () => Response | Promise<Response>> = {
   // 프록시 오류 (Agent 오류 JSON이 아님 → http_error)
   proxy_html_403: () => proxyHtml(403, 'Forbidden'),
+  proxy_html_429: () => proxyHtml(429, 'Too Many Requests'), // Agent의 TOO_MANY_REQUESTS가 아님
   proxy_html_502: () => proxyHtml(502, 'Bad Gateway'),
   proxy_html_504: () => proxyHtml(504, 'Gateway Time-out'),
   proxy_empty_502: () => new HttpResponse(null, { status: 502 }),

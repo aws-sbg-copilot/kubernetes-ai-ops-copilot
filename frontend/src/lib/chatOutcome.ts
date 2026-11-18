@@ -1,6 +1,6 @@
 // sendChat 결과(ChatResult)를 화면 상태로 해석한다. HTTP 코드는 sendChat이 이미 분류했으므로 다시 해석하지 않는다.
 // - RequestState: idle | loading | success | insufficient | error
-// - 오류 결과 한 줄 (시안 p.12~20 첫 줄): "✗ error · CODE  HTTP xxx · n.ns". 오류별 안내·재시도는 이슈 9.
+// - 오류 결과 한 줄 (시안 p.12~20 첫 줄): "✗ error · CODE  HTTP xxx · n.ns". 오류별 안내·재시도는 lib/errorGuide.
 // - 상태줄 문구 (시안 p.6~20 하단)
 
 import type { ChatResult } from '../api/chat'

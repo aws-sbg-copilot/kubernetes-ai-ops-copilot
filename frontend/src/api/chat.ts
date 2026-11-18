@@ -7,7 +7,7 @@
 //                    → Nginx 403은 Agent의 FORBIDDEN_NAMESPACE가 아니다. ChatResponse로 꾸미지 않는다.
 //   invalid_response 2xx인데 Content-Type 불일치 / JSON 파싱 실패 / 계약 검증 실패 → "응답 형식 오류"(FE-10)
 //   public_disabled  403 + X-Kubot-Public-Mode: 1 (공개 listener 차단). 본문과 관계없이 이 표식이 우선한다.
-//                    화면 연결(공개 안내)은 이슈 9
+//                    화면은 공개 안내(PublicModeNotice)로 전환한다
 //   network          fetch 자체 실패 (연결 거부·DNS·CORS·연결 끊김)
 //   timeout          CHAT_TIMEOUT_MS 안에 응답 본문까지 받지 못함
 //   aborted          호출한 쪽이 signal로 취소 (화면 이동 등). 오류로 표시하지 않아도 된다.

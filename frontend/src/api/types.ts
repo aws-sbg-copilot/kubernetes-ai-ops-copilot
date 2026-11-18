@@ -18,14 +18,17 @@ export type ToolName = (typeof TOOL_NAMES)[number]
 export const TOOL_STATUSES = ['success', 'error'] as const
 export type ToolStatus = (typeof TOOL_STATUSES)[number]
 
-// Agent HTTP 공통 오류 9종 (contracts.md 「Agent 공통 오류 응답 및 상태 구분」).
-// MCP Tool 실행 오류 코드(INVALID_ARGUMENT 등)와 별개다. 429는 아직 계약에 없어 넣지 않는다.
+// Agent HTTP 공통 오류 (contracts.md 「Agent 공통 오류 응답 및 상태 구분」의 9종 + 429).
+// 429 TOO_MANY_REQUESTS는 Agent 담당이 정한 코드이며 contracts.md 표에는 아직 반영되지 않았다
+// (합성 fixture: chat_error_429).
+// MCP Tool 실행 오류 코드(INVALID_ARGUMENT 등)와 별개다.
 export const ERROR_CODES = [
   'FORBIDDEN_NAMESPACE', // 403
   'NOT_FOUND', // 404 (HTTP 경로)
   'METHOD_NOT_ALLOWED', // 405
   'UNSUPPORTED_MEDIA_TYPE', // 415
   'VALIDATION_ERROR', // 422
+  'TOO_MANY_REQUESTS', // 429 (동시 분석 1개 초과)
   'INTERNAL_ERROR', // 500
   'LLM_UNAVAILABLE', // 502
   'MCP_UNAVAILABLE', // 503

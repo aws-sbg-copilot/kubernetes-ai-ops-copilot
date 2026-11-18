@@ -1,7 +1,7 @@
 import { errorLine, type FinishedResult } from '../../lib/chatOutcome'
 
 // 오류 결과 한 줄 (시안 p.12~20 첫 줄): 빨간 배지 "✗ error · CODE" + 회색 "HTTP xxx · n.ns".
-// 오류별 안내 박스·다시 시도·trace_id 표시는 이슈 9.
+// 오류별 안내 박스·다시 시도는 ErrorNotice, trace_id 등은 ResultDetails가 표시한다.
 
 interface ErrorResultLineProps {
   result: FinishedResult

@@ -96,7 +96,7 @@ describe('validateChatResponse — 계약 위반을 잡아낸다', () => {
   })
 
   it('잘못된 error.code enum', () => {
-    const body = { ...errorResponse(), error: { code: 'TOO_MANY_REQUESTS', message: 'x' } }
+    const body = { ...errorResponse(), error: { code: 'RATE_LIMITED', message: 'x' } }
     expect(errorsOf(body, 429)).toContain('error.code: 정의되지 않은 오류 코드')
   })
 
