@@ -1,24 +1,22 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: demo-game
+  name: demo-api
   namespace: {{ include "kubot.namespace" . }}
   labels:
-    app.kubernetes.io/name: demo-game
+    app.kubernetes.io/name: demo-api
     {{- include "kubot.labels" . | nindent 4 }}
 spec:
-  # 게임 상태가 프로세스 메모리에 있음. 2개 이상이면 서로 다른 맵이 되므로 1로 고정
   replicas: 1
-  # 교체 시 새 Pod와 옛 Pod가 동시에 떠 맵이 갈라지지 않도록 Recreate
   strategy:
     type: Recreate
   selector:
     matchLabels:
-      app.kubernetes.io/name: demo-game
+      app.kubernetes.io/name: demo-api
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: demo-game
+        app.kubernetes.io/name: demo-api
     spec:
       securityContext:
         runAsNonRoot: true
@@ -50,5 +48,38 @@ spec:
             httpGet:
               path: /healthz
               port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 20
+        - name: demo-web
+          image: "{{ .Values.demo.image.repository }}:{{ .Values.demo.image.tag }}"
+          imagePullPolicy: {{ .Values.demo.image.pullPolicy }}
+          # 같은 이미지에서 정적 서버로 실행.
+          # --game-port: 브라우저가 WebSocket을 연결할 포트 (port-forward한 game 포트)
+          command:
+            - python
+            - -m
+            - cellverse.web
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8080"
+            - --game-port
+            - {{ .Values.demo.access.gamePort | quote }}
+          ports:
+            - containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            {{- toYaml .Values.demo.web.resources | nindent 12 }}
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8080
             initialDelaySeconds: 10
             periodSeconds: 20
