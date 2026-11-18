@@ -6,7 +6,7 @@ metadata:
   labels:
     app.kubernetes.io/name: kubernetes-mcp
     {{- include "kubot.labels" . | nindent 4 }}
-# 누구에게 줄지: copilot-system의 MCP ServiceAccount
+# 누구에게 줄지: 같은 namespace의 MCP ServiceAccount
 subjects:
   - kind: ServiceAccount
     name: {{ .Values.mcp.serviceAccount.name }}

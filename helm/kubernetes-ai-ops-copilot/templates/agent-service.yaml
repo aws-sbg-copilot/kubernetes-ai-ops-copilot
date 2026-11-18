@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: agent-api             # frontend nginx.conf 가 http://agent-api:8001 로 프록시 (이름·포트 변경 금지)
+  name: agent-api             # frontend nginx.conf 가 이 Service 이름·포트로 프록시 (바꾸면 nginx.conf도 같이 수정)
   namespace: {{ include "kubot.namespace" . }}
   labels:
     app.kubernetes.io/name: agent-api

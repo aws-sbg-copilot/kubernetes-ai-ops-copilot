@@ -1,4 +1,2 @@
 # AWS EKS 배포용 values.
-# 이미지 레지스트리(ECR/GHCR), 대상 namespace는 동아리 EKS 제공 조건 확인 후 확정한다.
-
-targetNamespace: demo
+# GHCR 이미지·Ingress(alb) 설정은 #31 7단계에서 채운다. namespace는 helm -n container-1 로 결정된다.

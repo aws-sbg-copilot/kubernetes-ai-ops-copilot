@@ -26,7 +26,7 @@ spec:
             - containerPort: 8000
           env:
             - name: TARGET_NAMESPACE
-              value: {{ .Values.targetNamespace | quote }}
+              value: {{ include "kubot.namespace" . | quote }}
           readinessProbe:
             httpGet:
               path: /health

@@ -29,7 +29,7 @@ spec:
             - name: LLM_MODEL
               value: {{ .Values.agent.llmModel | quote }}
             - name: TARGET_NAMESPACE
-              value: {{ .Values.targetNamespace | quote }}
+              value: {{ include "kubot.namespace" . | quote }}
             # 같은 namespace 의 MCP Service 를 이름으로 호출
             - name: MCP_SERVER_URL
               value: "http://kubernetes-mcp:8000/mcp"

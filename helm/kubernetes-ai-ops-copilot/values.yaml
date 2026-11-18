@@ -1,8 +1,5 @@
 # 이 Chart 의 기본값
-# 환경마다 다른 값은 values-local.yaml / values-eks/yaml 에서 덮어씀.
-
-# MCP 가 조회할 대상 namespace
-targetNamespace: demo
+# 환경마다 다른 값은 values-local.yaml / values-eks.yaml 에서 덮어씀.
 
 # MCP Pod 가 사용할 ServiceAccount
 mcp:
@@ -49,7 +46,7 @@ frontend:
       cpu: 200m
       memory: 64Mi
 
-# 진단 대상 데모 앱 (CELLVERSE). targetNamespace에 game / web 두 Deployment로 배포
+# 진단 대상 데모 앱 (CELLVERSE). 릴리스 namespace에 game / web 두 Deployment로 배포
 demo:
   # game·web 모두 같은 이미지 사용 (web은 실행 명령만 덮어씀)
   image:
