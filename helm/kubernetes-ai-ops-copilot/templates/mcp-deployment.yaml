@@ -8,6 +8,8 @@ metadata:
     {{- include "kubot.labels" . | nindent 4 }}
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: kubernetes-mcp
@@ -18,6 +20,11 @@ spec:
     spec:
       # #6에서 만든 읽기 전용 SA로 실행
       serviceAccountName: {{ .Values.mcp.serviceAccount.name }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: kubernetes-mcp
           image: "{{ .Values.mcp.image.repository }}:{{ .Values.mcp.image.tag }}"
@@ -27,6 +34,12 @@ spec:
           env:
             - name: TARGET_NAMESPACE
               value: {{ include "kubot.namespace" . | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.mcp.resources | nindent 12 }}
           readinessProbe:
             httpGet:
               path: /health

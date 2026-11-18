@@ -18,9 +18,13 @@ spec:
       labels:
         app.kubernetes.io/name: demo-api
     spec:
+      # Kubernetes API를 쓰지 않으므로 SA 토큰 자동 마운트 끔 (MCP만 토큰 필요)
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: demo-game
           image: "{{ .Values.demo.image.repository }}:{{ .Values.demo.image.tag }}"
@@ -36,6 +40,8 @@ spec:
               value: {{ .Values.demo.game.maxPlayers | quote }}
           securityContext:
             allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           resources:
             {{- toYaml .Values.demo.game.resources | nindent 12 }}
           readinessProbe:
@@ -69,6 +75,8 @@ spec:
             - containerPort: 8080
           securityContext:
             allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           resources:
             {{- toYaml .Values.demo.web.resources | nindent 12 }}
           readinessProbe:

@@ -1,4 +1,6 @@
 # 이 Chart 의 기본값
+# 자원 초기 배분 (EKS 팀 한도 requests 300m/1Gi, limits 1/1280Mi, 컨테이너 최대 300m/512Mi)
+#   requests 합계 210m / 416Mi, limits 합계 750m / 1024Mi — 실측 최적값 아님, 관측 후 조정
 # 환경마다 다른 값은 values-local.yaml / values-eks.yaml 에서 덮어씀.
 
 # MCP Pod 가 사용할 ServiceAccount
@@ -10,6 +12,13 @@ mcp:
     repository: copilot-mcp
     tag: dev
     pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
 
 # Agent API. Service agent-api:8000 → 컨테이너 8001. frontend nginx.conf 와 맞물려 있어 이름·포트를 바꾸면 같이 수정
 agent:
@@ -26,11 +35,11 @@ agent:
     key: OPENAI_API_KEY
   resources:
     requests:
-      cpu: 100m
+      cpu: 75m
       memory: 128Mi
     limits:
-      cpu: 500m
-      memory: 256Mi
+      cpu: 250m
+      memory: 384Mi
 
 # Frontend. nginx 가 정적 파일 서빙 + /api 를 agent-api:8000 으로 프록시 (공개 8080 / 비공개 8081)
 frontend:
@@ -40,13 +49,13 @@ frontend:
     pullPolicy: IfNotPresent
   resources:
     requests:
-      cpu: 10m
-      memory: 32Mi
-    limits:
-      cpu: 200m
+      cpu: 25m
       memory: 64Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
 
-# 진단 대상 데모 앱 (CELLVERSE). 릴리스 namespace에 game / web 두 Deployment로 배포
+# 진단 대상 데모 앱 (CELLVERSE). demo-api Pod 하나에 game / web 컨테이너 2개로 배포
 demo:
   # game·web 모두 같은 이미지 사용 (web은 실행 명령만 덮어씀)
   image:
@@ -62,15 +71,15 @@ demo:
         cpu: 50m
         memory: 64Mi
       limits:
-        cpu: 500m
-        memory: 128Mi
+        cpu: 150m
+        memory: 192Mi
   web:
     resources:
       requests:
         cpu: 10m
         memory: 32Mi
       limits:
-        cpu: 100m
+        cpu: 50m
         memory: 64Mi
   # 로컬 PC에서 kubectl port-forward로 접속할 포트.
   # 브라우저는 web(화면)을 받은 뒤 gamePort로 WebSocket을 직접 연결하므로

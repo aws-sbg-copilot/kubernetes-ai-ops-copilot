@@ -8,6 +8,8 @@ metadata:
     {{- include "kubot.labels" . | nindent 4 }}
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: frontend
@@ -16,9 +18,13 @@ spec:
       labels:
         app.kubernetes.io/name: frontend
     spec:
+      # Kubernetes API를 쓰지 않으므로 SA 토큰 자동 마운트 끔 (MCP만 토큰 필요)
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: frontend
           image: "{{ .Values.frontend.image.repository }}:{{ .Values.frontend.image.tag }}"
@@ -29,6 +35,8 @@ spec:
             - containerPort: 8081
           securityContext:
             allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           resources:
             {{- toYaml .Values.frontend.resources | nindent 12 }}
           readinessProbe:
