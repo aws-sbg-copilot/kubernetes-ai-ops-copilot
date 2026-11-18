@@ -26,6 +26,7 @@ spec:
           # nginx-unprivileged: non-root 라 1024 미만 포트를 못 열어 8080 사용 (Service 가 80 으로 노출)
           ports:
             - containerPort: 8080
+            - containerPort: 8081
           securityContext:
             allowPrivilegeEscalation: false
           resources:
