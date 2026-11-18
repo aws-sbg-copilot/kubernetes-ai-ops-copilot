@@ -120,18 +120,6 @@ docker run --rm --name demo-web -p 8080:8080 copilot-demo:dev \
 - 정적 서버는 `--host 0.0.0.0`이 없으면 컨테이너 밖에서 접속할 수 없다 (기본값 `127.0.0.1`)
 - non-root(UID 10001)로 실행
 
-### Kubernetes(Minikube)에서 실행
-
-Helm Chart가 같은 이미지로 `demo-game`(게임 서버)과 `demo-web`(정적 서버) Deployment를 `demo` Namespace에 배포합니다. 접속은 port-forward 두 개로 합니다.
-
-```bash
-kubectl port-forward -n demo svc/demo-web 8090:8080
-kubectl port-forward -n demo svc/demo-game 8091:8000
-# 브라우저: http://localhost:8090
-```
-
-Origin 허용값과 `--game-port`는 Helm values(`demo.access`)에서 port-forward 포트에 맞춰 주입합니다. 자세한 내용은 루트 README의 "10-2. Demo App(CELLVERSE) 배포 확인"을 참고하세요.
-
 ## 구조와 설계
 
 ```text
