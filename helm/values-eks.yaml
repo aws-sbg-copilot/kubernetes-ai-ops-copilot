@@ -3,6 +3,11 @@
 #         -n container-1 -f ./helm/kubernetes-ai-ops-copilot/values.yaml -f ./helm/values-eks.yaml --set <각 이미지>.tag=<git sha>
 # namespace는 helm -n container-1 로 결정된다. 비밀값(OpenAI 키 등)은 여기에 넣지 않는다.
 
+# 팀 계정(team-deployer)은 Role/RoleBinding 생성·조회 불가 (#33 실측).
+# Role copilot-readonly / RoleBinding copilot-readonly-binding 은 운영진이 사전 생성하고, SA kubernetes-mcp-reader 는 차트가 만든다.
+rbac:
+  create: false
+
 ingress:
   className: alb
   # 아래 3줄은 5팀 모두 같아야 함 (다르면 acc-team-ingress 정책이 배포 거부). 다른 alb annotation 금지
