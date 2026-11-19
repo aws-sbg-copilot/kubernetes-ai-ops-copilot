@@ -99,10 +99,10 @@ Deployment는 replica1·`Recreate`를 채택하고 짧은 중단을 허용한다
 - EKS Namespace·ResourceQuota·LimitRange는 운영진 관리다. 차트에 Namespace/ClusterRole/ClusterRoleBinding/CRD/PV/StorageClass/IngressClass를 넣지 않는다. privileged/hostNetwork/hostPath 금지.
 - MCP SA는 `kubernetes-mcp-reader`, 같은 Namespace의 Role/Binding은 `pods`, `pods/log`, `events`, `deployments`, `replicasets`의 get/list만 허용한다. Secret/ConfigMap 내용·쓰기·watch 권한 미부여.
 - 다른 앱은 불필요한 토큰 자동 마운트를 끈다. 팀 배포 계정과 MCP SA 권한은 별개다.
-- `rbac.create`·`serviceAccount.create`와 기존 SA 참조를 지원한다. 실제 생성/bind/escalate 권한 부족 시 운영진에게 최소권한 리소스를 사전 생성받아 참조한다. 팀 kubeconfig를 MCP Pod에 넣어 우회하지 않는다. `--as` 검사도 impersonation 권한이 필요하다.
+- `rbac.create`·`serviceAccount.create`와 기존 SA 참조를 지원한다. EKS 팀 계정은 Role/RoleBinding을 생성·조회할 수 없으므로(8절) **EKS는 `rbac.create=false`, SA는 차트 생성**으로 하고 Role `copilot-readonly`·RoleBinding `copilot-readonly-binding`은 운영진이 사전 생성한다. 팀 kubeconfig를 MCP Pod에 넣어 우회하지 않는다. 팀 계정에 serviceaccounts impersonate 권한이 있어 `--as`로 MCP SA 권한을 검증할 수 있다.
 - 기본 LLM Secret명은 `copilot-llm`, 키는 `OPENAI_API_KEY`. Agent에 필요한 키만 secretKeyRef로 주입하고 실제 비밀값은 Git·values·문서·이미지·캡처에 넣지 않는다.
 - Ingress class는alb, 고정 annotation은 group.name=sbg-demo / scheme=internet-facing / target-type=ip 및 팀 경로 healthcheck-path만. host/tls/defaultBackend 금지. Service는 ClusterIP, externalIPs 금지.
-- 팀 kubeconfig로 접속하며 AWS 계정·CLI를 기본 전제로 하지 않는다. 제공 문서의 클러스터명/버전/주소는 현재 환경을 직접 확인한 결과가 아니다. 실제권한·Outbound·ALB상태는 배포 전 확인한다.
+- 팀 kubeconfig로 접속하며 AWS 계정·CLI를 기본 전제로 하지 않는다. 접속·버전·한도·권한·정책은 8절에서 실측했다. Outbound·ALB 상태는 배포 시(#35) 확인한다.
 
 ## 6. 이미지·자동화
 
@@ -126,3 +126,61 @@ EKS 릴리스는app, 배포는Infra 한명만 수행한다. 실제 Context/Names
 4주차 제출: values-eks·Makefile·EKS get all/ingress ADDRESS/quota/helm history(업데이트≥1회)·ALB 주소창이 보이는 데모·실제 트러블슈팅. private AI 근거와 public 게임 증거를 분리한다.
 
 권한·GHCR public pull·amd64 실행·정상자원·실제OOM·전체AI·업데이트/rollback은 실제 검증 후 완료 표시한다. Minikube/영상은 백업이며 EKS 성공으로 소개하지 않는다. 일정표는11/16~22 EKS주간·11/26 데모데이·11/30이후 운영진정리 예정이며 최신 공지를 확인한다.
+
+## 8. EKS 사전 확인 결과 (#33, 2026-11-19 실측)
+
+팀 kubeconfig(context `container-1`, 주체 `system:serviceaccount:container-1:team-deployer`)로 확인한 결과다. 토큰·서버 주소는 기록하지 않는다.
+
+### 접속·한도
+
+| 항목 | 명령 | 결과 | 판단 |
+| --- | --- | --- | --- |
+| Context | `kubectl config current-context` | `container-1` | ✅ |
+| 조회 | `kubectl get pods` | `No resources found` (Forbidden 없음) | ✅ |
+| 버전 | `kubectl version` | Server v1.36.5-eks / Client v1.37.2 | ✅ skew 1 이내 |
+| ResourceQuota | `kubectl describe resourcequota team-quota` | requests 300m/1Gi, limits 1/1280Mi, pods 5, services 5, PVC 2, storage 5Gi | ✅ 4절과 일치 |
+| Service 유형 | 위와 같음 | `services.loadbalancers=0`, `services.nodeports=0` | ClusterIP만 사용 |
+| LimitRange | `kubectl get limitrange -o yaml` | default 200m/256Mi, defaultRequest 50m/128Mi, 컨테이너 max 300m/512Mi | ✅ 4절과 일치 |
+
+차트 합계 requests 210m/416Mi, limits 750m/1024Mi, Pod 4, Service 4로 한도 이내다. 메모리 limit 여유는 256Mi이며 Pod 여유는 1개라 `Recreate`를 유지한다.
+
+### 권한 (`kubectl auth can-i`)
+
+| 대상 | 결과 | 의미 |
+| --- | --- | --- |
+| deployments·services·ingresses·serviceaccounts create | yes | 차트 본체·MCP SA 생성 가능 |
+| secrets get/list/create/update/delete | yes | Helm 릴리스 저장·`copilot-llm` 생성 가능 |
+| pods/portforward create | yes | 비공개 8081 port-forward 가능 |
+| pods·pods/log·events·deployments·replicasets get/list | yes | MCP Role 권한을 팀 계정이 보유 |
+| namespaces get | yes | NS 라벨 조회 가능 |
+| serviceaccounts impersonate | yes | `--as`로 MCP SA 권한 검증 가능 |
+| roles·rolebindings create | **no** | 차트로 RBAC 생성 불가 |
+
+`can-i --list`는 webhook authorizer 때문에 불완전할 수 있다는 경고가 있어 RBAC는 개별 `can-i`와 dry-run으로 확정했다.
+
+### 차트 server dry-run
+
+`helm template app ... -f values.yaml -f values-eks.yaml | kubectl apply --dry-run=server -f -`
+
+| 대상 | 결과 |
+| --- | --- |
+| Role / RoleBinding | Forbidden: `cannot get resource "roles" in API group "rbac.authorization.k8s.io"` (조회 단계부터 거부) |
+| `rbac.create=false` 나머지 전체 (SA·Service 4·Deployment 4·Ingress) | 모두 `created (server dry run)`, PodSecurity 경고 없음 |
+| `TARGET_NAMESPACE` (Agent·MCP) | 둘 다 `container-1` |
+| Namespace 라벨 | `pod-security.kubernetes.io/enforce=baseline`, `warn=restricted`, `acc.club/team=true` |
+| Ingress 정책 거부 형식 (group.name을 일부러 변경) | ValidatingAdmissionPolicy `acc-team-ingress` 거부: annotation은 group.name=sbg-demo, scheme=internet-facing, target-type=ip 여야 함 |
+
+### RBAC 결정
+
+- EKS: `rbac.create=false`(values-eks.yaml), `mcp.serviceAccount.create=true` 유지.
+- 운영진 사전 생성 요청: Role `copilot-readonly`(pods·pods/log·events, deployments·replicasets get/list), RoleBinding `copilot-readonly-binding` → SA `kubernetes-mcp-reader`.
+- 운영진 생성 요청 완료(2026-11-19). 팀 계정은 Role을 조회할 수 없으므로 생성 여부는 #35 배포 시 다음으로 검증한다.
+
+```bash
+kubectl auth can-i list pods --as=system:serviceaccount:container-1:kubernetes-mcp-reader        # yes
+kubectl auth can-i get pods/log --as=system:serviceaccount:container-1:kubernetes-mcp-reader     # yes
+kubectl auth can-i get secrets --as=system:serviceaccount:container-1:kubernetes-mcp-reader      # no
+```
+
+운영진이 생성할 수 없으면 EKS에서는 MCP 조회가 403이 되어 AI 진단이 불가하다. 이 경우 AI 진단 증거는 Minikube로 분리하고 알려진 제한으로 기록한다.
+
