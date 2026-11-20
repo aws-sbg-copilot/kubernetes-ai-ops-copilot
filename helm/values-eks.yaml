@@ -20,25 +20,25 @@ ingress:
 # GHCR 공개 이미지 (linux/amd64). tag는 배포할 때 Git SHA로 덮어씀 (latest·같은 태그 덮어쓰기 금지)
 mcp:
   image:
-    repository: ghcr.io/aws-sbg-copilot/kubot-kubernetes-mcp
+    repository: ghcr.io/g4hyun/kubot-kubernetes-mcp
     tag: "REPLACE_ME"
     pullPolicy: IfNotPresent
 
 agent:
   image:
-    repository: ghcr.io/aws-sbg-copilot/kubot-agent-api
+    repository: ghcr.io/g4hyun/kubot-agent-api
     tag: "REPLACE_ME"
     pullPolicy: IfNotPresent
 
 frontend:
   image:
-    repository: ghcr.io/aws-sbg-copilot/kubot-frontend
+    repository: ghcr.io/g4hyun/kubot-frontend
     tag: "REPLACE_ME"
     pullPolicy: IfNotPresent
 
 demo:
   image:
-    repository: ghcr.io/aws-sbg-copilot/kubot-demo-app
+    repository: ghcr.io/g4hyun/kubot-demo-app
     tag: "REPLACE_ME"
     pullPolicy: IfNotPresent
   allowedOrigins:

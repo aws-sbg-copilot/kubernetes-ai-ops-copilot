@@ -106,7 +106,7 @@ Deployment는 replica1·`Recreate`를 채택하고 짧은 중단을 허용한다
 
 ## 6. 이미지·자동화
 
-공통 차트와 `helm/values-local.yaml`·`helm/values-eks.yaml`을 유지한다. EKS는 GHCR Public·linux/amd64·불변 Git SHA 태그, 로컬은 build/load다. 기본 repository는 `ghcr.io/aws-sbg-copilot/kubot-{frontend,agent-api,kubernetes-mcp,demo-app}`이며 조직 push 권한 부족 시 허용된 공개 GHCR 계정으로 repository만 override한다. 이미지 공개 전 비밀값·로컬 자료 미포함을 확인한다.
+공통 차트와 `helm/values-local.yaml`·`helm/values-eks.yaml`을 유지한다. EKS는 GHCR Public·linux/amd64·불변 Git SHA 태그, 로컬은 build/load다. repository는 `ghcr.io/g4hyun/kubot-{frontend,agent-api,kubernetes-mcp,demo-app}`이다. 조직(`aws-sbg-copilot`) GHCR은 멤버의 public 패키지 권한이 없어 허용된 개인 계정 GHCR로 override했다(#35). 이미지 공개 전 비밀값·로컬 자료 미포함을 확인한다.
 
 Makefile은 **구현할 계약**이다. build/load/lint/deploy/test/clean + push/ENV=eks deploy·test/rollback을 제공한다. local deploy만 quota를 적용하고 EKS는 건너뛴다. ENV는 values 선택이지 Context 전환이 아니다. make test의health smoke와 전체E2E는 별도다. CI의 자동 EKS 배포는 필수 범위가 아니다.
 

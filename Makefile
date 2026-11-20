@@ -6,7 +6,7 @@ TEAM ?= 1
 NS := container-$(TEAM)
 ENV ?= local
 TAG ?= $(shell git rev-parse --short HEAD)
-REGISTRY ?= ghcr.io/aws-sbg-copilot
+REGISTRY ?= ghcr.io/g4hyun
 RELEASE := app
 # EKS 공유 ALB 주소. 비워두면 Ingress status에서 자동 조회
 ALB ?=
