@@ -348,7 +348,7 @@ Agent 동시분석1개·무제한대기열금지·초과429를 추가할 계획�
 - `containers[]`는 **컨테이너별 상태 배열**입니다. Pod에 여러 컨테이너가 있어도 하나의 reason으로 합치지 않습니다.
 - 없는 값은 가능한 한 `null` 또는 해당 필드 생략 중 **하나로 합의하고 일관되게** 반환합니다(초기 권장: `null`).
 - 현재 상태(`state`)와 직전 종료(`lastState`)를 구분합니다.
-- `OOMKilled`는 `status.containerStatuses[].lastState.terminated.reason`을 기준으로 확인합니다. `Exit Code=137`만으로 확정하지 않습니다.
+- `OOMKilled`는 컨테이너의 현재 종료 사유(`state.terminated.reason`) 또는 직전 종료 사유(`lastState.terminated.reason`)에서 확인합니다. `Exit Code=137`만으로 확정하지 않습니다.
 - Pod Phase `Running`과 컨테이너 Reason `CrashLoopBackOff`는 동시에 나타날 수 있습니다.
 - `ownerReferences`는 실제 리소스 메타데이터에서 추출하고 이름을 분할해서 만들어내지 않습니다.
 

@@ -55,7 +55,7 @@
 - Tool 결과 공통 payload: `schema_version`, `ok`, `observed_at`, `namespace`, 성공 시 `data`, 실패 시 `error`.
 - 이것은 **프로젝트 payload**이며 MCP JSON-RPC wrapper와 구분한다. 실제 SDK의 구조화된 응답 처리 방식을 따른다.
 - Pod → ReplicaSet → Deployment의 소유 관계는 `ownerReferences`로 추적한다. Pod 이름을 잘라 Deployment 이름을 추측하지 않는다.
-- `OOMKilled`의 직접 근거는 컨테이너의 `lastState.terminated.reason`이다. Event에 `OOMKilled`가 반드시 있다고 가정하지 않으며 exit code 137만으로 확정하지 않는다.
+- `OOMKilled`의 직접 근거는 컨테이너의 현재 종료 사유(`state.terminated.reason`) 또는 직전 종료 사유(`lastState.terminated.reason`)다. Event에 `OOMKilled`가 반드시 있다고 가정하지 않으며 exit code 137만으로 확정하지 않는다.
 - Agent의 `evidence`에는 **실제 관측된 Tool 결과의 필드만** 넣는다. 근거가 모자라면 `insufficient_evidence`를 사용한다.
 
 ## 6. 보안 및 안전
