@@ -148,6 +148,8 @@ HTTP 200에는 `error`가 없으며 `answered` 또는 `insufficient_evidence`만
 | 503 | MCP_UNAVAILABLE | MCP/Kubernetes 조회 서비스 연결 불가 |
 | 504 | REQUEST_TIMEOUT | 전체 요청 처리 제한 시간 초과 |
 
+> 위 표는 Agent가 생성한 오류만 다룹니다. 공개 8080의 Nginx 403(`PUBLIC_API_DISABLED`)은 Agent 응답이 아니므로 이 표에 포함하지 않으며, 형식은 [2.9](#29-배포-경로접근-제한과부하-추가-기준)의 「공개 Nginx 403 표식」을 따릅니다.
+
 요청 형식과 필드를 먼저 검증한 후 Namespace를 확인합니다. 추가 요청 필드는 거부합니다.
 개별 Tool 오류는 HTTP 실패와 다르며, MCP의 NOT_FOUND를 HTTP 경로 404로 변환하지 않습니다.
 개별 작업 TimeoutError만으로 전체 시간 초과 504를 판정하지 않습니다.
@@ -200,6 +202,24 @@ HTTP 200에는 `error`가 없으며 `answered` 또는 `insufficient_evidence`만
 ### 2.9 배포 경로·접근 제한·과부하 추가 기준
 
 [배포 기준](deployment.md)에 따라 공개 ALB의 `/container-1/api/`는 Nginx에서403, 비공개listener에서는Agent로 전달하도록 구현합니다. 공개화면은 전송을 비활성화합니다. Nginx403은 Agent의 `FORBIDDEN_NAMESPACE`가 아닙니다. Frontend는 Content-Type·필수필드·타입을 검사하며 HTML/빈본문/네트워크오류도 안전하게 처리하고, 자체오류를 실제 ChatResponse로 꾸미지 않습니다.
+
+#### 공개 Nginx 403 표식
+
+공개 8080의 `/container-1/api`(하위 경로·쿼리 포함, 예: `/container-1/api/config`, `/container-1/api/chat`) 요청은 Nginx가 Agent로 전달하지 않고 아래 형식으로 403을 반환합니다. Frontend는 이 표식으로 Agent의 `FORBIDDEN_NAMESPACE`(403)와 공개 차단을 구분해 공개 모드(비공개 시연 안내·전송 비활성화)를 표시합니다.
+
+- HTTP **403**
+- 헤더 `X-Kubot-Public-Mode: 1` (Nginx `add_header ... always`)
+- `Content-Type: application/json`
+- 본문:
+
+  ```json
+  {"error":{"code":"PUBLIC_API_DISABLED","message":"공개 환경에서는 AI 진단을 사용할 수 없습니다."}}
+  ```
+
+- `message`는 개발자 확인용입니다. 화면 문구는 Frontend 자체 문구를 사용합니다.
+- ChatResponse 형식(`trace_id`, `status`, `answer`, `evidence`, `tool_calls`)으로 꾸미지 않으며 `X-Trace-ID`도 없습니다.
+- 비공개 8081 응답에는 이 헤더와 `PUBLIC_API_DISABLED` 본문이 붙지 않습니다.
+- Frontend의 공개 모드 판단 기준은 **HTTP 403 + `X-Kubot-Public-Mode: 1`** 입니다. 본문 `error.code`는 보조 표식입니다.
 
 Agent 동시분석1개·무제한대기열금지·초과429를 추가할 계획입니다. **429는 아직 구현된 오류 목록에 포함하지 않습니다.** 구현PR에서 error.code·응답본문·타입·fixture·Frontend/Agent테스트를 함께 확정해야 합니다. 기존 응답/Tool스키마를 문서만으로 조용히 바꾸지 않습니다.
 
