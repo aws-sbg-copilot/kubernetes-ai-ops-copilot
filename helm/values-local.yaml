@@ -28,6 +28,8 @@ demo:
   allowedOrigins:
     - http://127.0.0.1          # minikube tunnel 후 Ingress 접속
     - http://localhost
+    - http://127.0.0.1:18080    # 공개 port-forward (make test·로컬 게임 확인)
+    - http://localhost:18080
     - http://127.0.0.1:18081    # 비공개 port-forward
     - http://localhost:18081
 

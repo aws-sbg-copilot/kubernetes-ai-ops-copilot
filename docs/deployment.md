@@ -184,3 +184,44 @@ kubectl auth can-i get secrets --as=system:serviceaccount:container-1:kubernetes
 
 운영진이 생성할 수 없으면 EKS에서는 MCP 조회가 403이 되어 AI 진단이 불가하다. 이 경우 AI 진단 증거는 Minikube로 분리하고 알려진 제한으로 기록한다.
 
+
+## 9. Minikube 통합 검증 결과 (#34, 2026-11-20 실측)
+
+조건: Minikube(docker driver), NS `container-1`(PSA `enforce=baseline`), `helm/quota-local.yaml`(4주차 EKS 재현 quota) 적용, 이미지 TAG `29dcf3f`. 로컬 결과이며 EKS 성공으로 기록하지 않는다.
+
+### 배포·경로
+
+| 항목 | 결과 |
+| --- | --- |
+| `make build load deploy test` | 4 Pod Running, `/container-1/health` 200 |
+| quota Used (정상 설정) | req 210m / 416Mi, lim 750m / 1Gi, Pod 4, Svc 4 → 한도 이내 |
+| 공개 8080 `/container-1/api/config` | 403 |
+| 비공개 8081 `/container-1/api/config` | 200 `{"target_namespace":"container-1"}` |
+| 공개 게임 | 화면·`game-config.json` 200·WS 입장 정상 (로컬 Origin `http://127.0.0.1:18080` 추가 후) |
+| 업데이트·rollback | `helm upgrade`·`helm rollback` 각각 성공, history 기록 |
+| Recreate | 옛 demo-api Pod 종료 완료 후 새 Pod 생성. 공백 약 30초 |
+
+### OOM 실험
+
+| 구분 | 설정 | 관측 |
+| --- | --- | --- |
+| 정상 | `playerMemoryMiB=0`, demo-game limit 192Mi | 정상 동작 |
+| 장애 | `playerMemoryMiB=32`, limit 192Mi, 접속자 단계 증가 | demo-game `OOMKilled`, exit 137, restartCount 1. Pod는 유지되고 컨테이너만 재시작 |
+| 조치 | `playerMemoryMiB=32`, limit 384Mi | 5명 접속 196.6MiB(51%) 정상, 재접속·개인 상태 복원 확인. quota lim memory 1216Mi / 1280Mi |
+| 원복 | `make deploy` (기본 values) | quota lim memory 1Gi로 복귀 |
+
+실행 방법: `make deploy HELM_ARGS="--set demo.game.playerMemoryMiB=32"` → 탭 여러 개로 입장 → `kubectl -n container-1 describe pod -l app.kubernetes.io/name=demo-api`의 `Last State`로 판정. 한도 상향은 `--set demo.game.resources.limits.memory=384Mi`를 추가한다.
+
+### AI 진단 (비공개 8081, 실제 OpenAI·MCP)
+
+| 질문 | 결과 |
+| --- | --- |
+| "demo-api가 왜 재시작됐어?" (OOM 직후) | `answered`. `list_pods`·`get_pod` 호출, demo-game OOMKilled·exit 137·restartCount 1·limit 192Mi를 근거로 진단. 한도 수정은 하지 않고 조치만 제안 |
+| "container-1의 pod 목록이랑 상태 알려줘" | `insufficient_evidence`. `list_pods` 성공·evidence 26개였으나 직전 종료 원인 질문으로 해석 (trace `2dd688fc-47df-49ad-a197-807fd589501e`) |
+
+### 알려진 제한
+
+- demo-game이 SIGTERM에 바로 종료되지 않아 terminationGracePeriod(30초) 후 강제 종료(`Error`)된다. Recreate 중단 시간이 약 30초로 늘어난다.
+- 상태 조회형 질문에서 Agent가 `insufficient_evidence`를 반환하는 경우가 있다.
+- 로컬 port-forward 18080/18081을 다른 프로세스(로컬 `docker run` 컨테이너 등)가 점유하면 클러스터가 아닌 응답이 온다. `lsof -nP -iTCP:18080 -sTCP:LISTEN`으로 확인한다.
+- 커밋하면 TAG(Git SHA)가 바뀐다. 이미지를 다시 적재하지 않았으면 `TAG=<적재한 SHA>`를 지정한다. 없는 태그는 `ErrImagePull`로 멈춘다.
