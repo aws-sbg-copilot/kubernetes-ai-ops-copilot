@@ -1,7 +1,7 @@
 FROM python:3.12-slim
 
 # uv 실행파일만 공식 이미지에서 가져옴
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.13.9 /uv /usr/local/bin/uv
 
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1 \
