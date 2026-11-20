@@ -39,6 +39,9 @@ spec:
               value: {{ join "," .Values.demo.allowedOrigins | quote }}
             - name: CELLVERSE_MAX_PLAYERS
               value: {{ .Values.demo.game.maxPlayers | quote }}
+            # OOM 실험용: 접속 1명당 추가로 점유할 메모리(MiB). 평소 0
+            - name: CELLVERSE_PLAYER_MEMORY_MIB
+              value: {{ .Values.demo.game.playerMemoryMiB | quote }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

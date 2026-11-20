@@ -12,6 +12,8 @@ RELEASE := app
 ALB ?=
 # rollback 대상 revision. 비워두면 직전 revision
 REV ?=
+# deploy에 덧붙일 helm 옵션 (예: HELM_ARGS="--set demo.game.playerMemoryMiB=32")
+HELM_ARGS ?=
 
 CHART := helm/kubernetes-ai-ops-copilot
 PREFIX := /$(NS)
@@ -85,18 +87,19 @@ deploy: context
 	else \
 	    echo "EKS: ResourceQuota/LimitRange는 운영진 관리 → 건너뜀"; \
 	fi
-	helm upgrade --install $(RELEASE) $(CHART) -n $(NS) -f $(VALUES) $(TAG_SET)
+	helm upgrade --install $(RELEASE) $(CHART) -n $(NS) -f $(VALUES) $(TAG_SET) $(HELM_ARGS)
 
 # health 확인까지만. 전체 E2E(AI 진단 흐름)는 별도 수동 검증
+# 18080/18081은 사람이 쓰는 port-forward용이라 test는 18090을 따로 사용
 test:
 	kubectl -n $(NS) wait --for=condition=Available deployment --all --timeout=180s
 	kubectl -n $(NS) get pods
 	@if [ "$(ENV)" = "local" ]; then \
-	    kubectl -n $(NS) port-forward svc/frontend 18080:80 >/dev/null 2>&1 & PF=$$!; \
+	    kubectl -n $(NS) port-forward svc/frontend 18090:80 >/dev/null 2>&1 & PF=$$!; \
 	    sleep 3; \
-	    URL=http://127.0.0.1:18080$(PREFIX)/health; \
+	    URL=http://127.0.0.1:18090$(PREFIX)/health; \
 	    CODE=$$(curl -s -o /dev/null -w '%{http_code}' $$URL); \
-	    kill $$PF; \
+	    kill $$PF 2>/dev/null; \
 	else \
 	    HOST="$(ALB)"; \
 	    [ -n "$$HOST" ] || HOST=$$(kubectl -n $(NS) get ingress frontend -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'); \

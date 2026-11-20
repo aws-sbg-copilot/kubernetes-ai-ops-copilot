@@ -71,6 +71,8 @@ demo:
   # 게임 상태가 프로세스 메모리에 있으므로 game Replica는 템플릿에서 1로 고정
   game:
     maxPlayers: 8
+    # OOM 실험 때만 32 등으로 올림 (--set demo.game.playerMemoryMiB=32). 실험 후 0으로 복구
+    playerMemoryMiB: 0
     # memory limit은 이후 OOMKilled 재현 시나리오의 기준값
     resources:
       requests:
