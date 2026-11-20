@@ -178,7 +178,7 @@ def test_openapi_documents_error_envelope():
     with TestClient(make_app()) as client:
         schema = client.get("/openapi.json").json()
     responses = schema["paths"]["/api/chat"]["post"]["responses"]
-    for status in (403, 404, 405, 415, 422, 500, 502, 503, 504):
+    for status in (403, 404, 405, 415, 422, 429, 500, 502, 503, 504):
         assert responses[str(status)]["content"]["application/json"]["schema"] == {
             "$ref": "#/components/schemas/ErrorResponse",
         }

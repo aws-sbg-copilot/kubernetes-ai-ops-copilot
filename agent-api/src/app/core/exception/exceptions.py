@@ -72,6 +72,13 @@ class RequestValidationError(CopilotError):
         super().__init__()
 
 
+class TooManyRequestsError(CopilotError):
+    """Another analysis already occupies this application's single slot."""
+
+    code = "TOO_MANY_REQUESTS"
+    message = "다른 분석을 처리 중입니다. 잠시 후 다시 시도해주세요."
+
+
 class InternalError(CopilotError):
     def __init__(self, *, operation: str) -> None:
         self.operation = operation

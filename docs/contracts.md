@@ -143,6 +143,7 @@ HTTP 200에는 `error`가 없으며 `answered` 또는 `insufficient_evidence`만
 | 405 | METHOD_NOT_ALLOWED | 지원하지 않는 HTTP 메서드; Allow 헤더 유지 |
 | 415 | UNSUPPORTED_MEDIA_TYPE | JSON이 아닌 Content-Type |
 | 422 | VALIDATION_ERROR | 필드 누락·타입·길이·추가 필드·잘못된 JSON |
+| 429 | TOO_MANY_REQUESTS | 다른 분석이 진행 중이어서 추가 분석을 즉시 거절 |
 | 500 | INTERNAL_ERROR | 예상하지 못한 내부 오류 또는 원인이 구분되지 않은 Agent 실패 |
 | 502 | LLM_UNAVAILABLE | LLM 서비스 실패 |
 | 503 | MCP_UNAVAILABLE | MCP/Kubernetes 조회 서비스 연결 불가 |
@@ -201,11 +202,13 @@ HTTP 200에는 `error`가 없으며 `answered` 또는 `insufficient_evidence`만
 
 [배포 기준](deployment.md)에 따라 공개 ALB의 `/container-1/api/`는 Nginx에서403, 비공개listener에서는Agent로 전달하도록 구현합니다. 공개화면은 전송을 비활성화합니다. Nginx403은 Agent의 `FORBIDDEN_NAMESPACE`가 아닙니다. Frontend는 Content-Type·필수필드·타입을 검사하며 HTML/빈본문/네트워크오류도 안전하게 처리하고, 자체오류를 실제 ChatResponse로 꾸미지 않습니다.
 
-Agent 동시분석1개·무제한대기열금지·초과429를 추가할 계획입니다. **429는 아직 구현된 오류 목록에 포함하지 않습니다.** 구현PR에서 error.code·응답본문·타입·fixture·Frontend/Agent테스트를 함께 확정해야 합니다. 기존 응답/Tool스키마를 문서만으로 조용히 바꾸지 않습니다.
+Agent는 앱 프로세스당 동시 분석을 1개로 제한합니다. 요청 형식·필드와 Namespace 검증 후 슬롯을 확인하며, 사용 중이면 대기열에 넣지 않고 즉시 `429 / TOO_MANY_REQUESTS`를 반환합니다. 거절된 요청은 LLM/MCP를 호출하지 않으며 `evidence`와 `tool_calls`는 빈 배열입니다. `answer`와 `error.message`는 `다른 분석을 처리 중입니다. 잠시 후 다시 시도해주세요.`입니다. 합성 fixture는 `tests/contracts/fixtures/chat_error_429.json`을 사용합니다.
+
+슬롯은 성공·실패·타임아웃·취소 시 분석 정리가 끝난 후 반환합니다. `/healthz`와 `/api/config`는 슬롯 제한을 받지 않습니다. 고정 재시도 시점을 보장할 수 없으므로 `Retry-After`는 제공하지 않으며 Frontend는 자동 재시도하지 않습니다. 이 제한은 분산 잠금이 아니므로 배포는 Agent replica 1개·Uvicorn worker 1개를 유지해야 합니다.
 
 추적ID는 입력 검증 전 생성하고 `X-Trace-ID`와 일치시킵니다. Frontend70초·proxy75초이상·Agent60초를 목표로 하되 ALB등 중간계층의 timeout도 실제 확인합니다. 현재 Nginx에 이 배포 설정이 적용됐다고 가정하지 않습니다.
 
-추가 검증: config초기화/재시도/전송차단, 팀prefix의자산·API·WS, 공개API403·비공개API, 비JSON프록시오류, 미래429. 기존15개Mock시나리오만으로 배포검증 완료라고 하지 않습니다.
+추가 검증: config초기화/재시도/전송차단, 팀prefix의자산·API·WS, 공개API403·비공개API, 비JSON프록시오류, 배포환경 동시요청429. 기존15개Mock시나리오만으로 배포검증 완료라고 하지 않습니다.
 
 ## 3. MCP Tool 공통 계약
 

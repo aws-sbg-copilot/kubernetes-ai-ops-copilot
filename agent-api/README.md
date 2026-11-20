@@ -4,6 +4,12 @@
 
 ## 현재 상태
 
+`POST /api/chat`은 앱 프로세스당 분석 1개만 허용합니다. 형식·Namespace 검증을 통과한
+추가 요청은 대기 없이 `429 / TOO_MANY_REQUESTS`로 거절하며 LLM/MCP를 호출하지 않습니다.
+성공·오류·타임아웃·취소 시 슬롯을 반환하고 `/healthz`, `/api/config`는 계속 처리합니다.
+전역 동시 분석 1개를 유지하려면 Agent replica 1개·Uvicorn worker 1개로 실행해야 합니다.
+429 응답은 공유 `chat_error_429.json` fixture를 따르며 자동 재시도와 `Retry-After`는 없습니다.
+
 현재는 **HTTP API에 LLM/MCP Client·Tool Adapter·Agent Loop를 연결한 단계**입니다. Python 3.12 패키지·설정 로더, FastAPI 시작 시 설정 검증, `/healthz`, `/api/config`와 `/api/chat`, Evidence 생성·출처 검증 및 합성 통합 테스트를 구현했습니다.
 
 ### `/api/chat` 기본 의존성 연결 (2026-11-14)

@@ -2,6 +2,7 @@
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from uuid import uuid4
+from threading import Lock
 from fastapi import FastAPI, Request
 from app.agent.schemas import AnalysisProgress
 from app.agent.orchestrator import AgentOrchestrator
@@ -24,6 +25,7 @@ def create_app(
     async def lifespan(application: FastAPI):
         settings = settings_loader()
         application.state.settings = settings
+        application.state.analysis_slot = Lock()
         application.state.orchestrator = (
             orchestrator_factory(settings)
             if orchestrator_factory is not None
@@ -34,6 +36,7 @@ def create_app(
         finally:
             del application.state.orchestrator
             del application.state.settings
+            del application.state.analysis_slot
 
     #Fast API 인스턴스 생성
     application = FastAPI(title="Kubernetes AI Ops Agent API", lifespan=lifespan)

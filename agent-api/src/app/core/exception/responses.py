@@ -4,6 +4,7 @@ from app.core.exception.exceptions import (
     ForbiddenNamespaceError, InternalError, LLMUnavailableError,
     MCPUnavailableError, MethodNotAllowedError, RequestTimeoutError,
     RequestValidationError, RouteNotFoundError, UnsupportedMediaTypeError,
+    TooManyRequestsError,
 )
 
 ERROR_TYPES = {
@@ -12,6 +13,7 @@ ERROR_TYPES = {
     405: MethodNotAllowedError,
     415: UnsupportedMediaTypeError,
     422: RequestValidationError,
+    429: TooManyRequestsError,
     500: InternalError,
     502: LLMUnavailableError,
     503: MCPUnavailableError,
