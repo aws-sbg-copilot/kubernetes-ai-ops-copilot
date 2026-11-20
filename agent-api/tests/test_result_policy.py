@@ -4,6 +4,7 @@ import json
 import pytest
 
 from app.agent.ports import ConservativeResultPolicy, Observation
+from app.evidence.builder import EvidenceBuilder
 from app.llm.schemas import LLMResult
 
 
@@ -15,9 +16,11 @@ def observation(reason="OOMKilled", call_id="call_1"):
 
 
 def finish(items=None, *, status="answered", answer="app의 직전 종료 사유는 OOMKilled입니다.",
-           citations=None, text=None, reason="final", refusals=()):
+           citations=None, text=None, reason="final", refusals=(), answer_kind=None):
     body = {"status": status, "answer": answer, "citations": citations if citations is not None else [
         {"call_id": "call_1", "evidence_index": 1}]}
+    if answer_kind is not None:
+        body["answer_kind"] = answer_kind
     response = LLMResult(text if text is not None else json.dumps(body), (), [], refusals)
     return ConservativeResultPolicy().finish(question="왜 재시작돼?",
         observations=[observation()] if items is None else items, response=response, reason=reason)
@@ -89,3 +92,44 @@ def test_refusal_blank_answer_and_request_isolation():
     assert finish(answer="  ").status == "insufficient_evidence"
     assert finish().status == "answered"
     assert finish([]).status == "insufficient_evidence"
+
+
+@pytest.mark.parametrize("state, expected", [
+    ("Terminated", "answered"),
+    ("Waiting", "insufficient_evidence"),
+])
+def test_current_oom_requires_a_cited_terminated_state(state, expected):
+    pod = observation(None)
+    pod.payload["data"]["containers"][0].update(
+        currentState=state, currentReason="OOMKilled", ready=False, restartCount=0,
+    )
+    facts = EvidenceBuilder().build(pod)
+    index = next(i for i, fact in enumerate(facts) if fact.value == "OOMKilled")
+    result = finish([pod], answer="app이 OOMKilled로 종료되어 멈춰 있습니다.",
+                    citations=[{"call_id": pod.call_id, "evidence_index": index}])
+    assert result.status == expected
+
+
+@pytest.mark.parametrize("ready", [True, False])
+def test_recovery_question_renders_only_verified_current_status(ready):
+    pods = Observation("call_1", "list_pods", {"namespace": "demo"}, {
+        "schema_version": "1.0", "ok": True, "namespace": "demo",
+        "data": {"items": [{"name": "backend", "phase": "Running", "containers": [
+            {"name": "app", "ready": ready, "restartCount": 0},
+        ]}]},
+    })
+    facts = EvidenceBuilder().build(pods)
+    citations = [{"call_id": pods.call_id, "evidence_index": i}
+                 for i, fact in enumerate(facts) if fact.field.endswith((".ready", ".restartCount"))]
+    assert len(citations) == 2
+    result = finish([pods], answer="직전 OOM 여부는 확인되지 않았습니다.",
+                    citations=citations, answer_kind="current_status")
+    assert result.status == "answered"
+    state = "준비됨 (Ready)" if ready else "준비되지 않음 (Not Ready)"
+    assert f"Pod/demo/backend/app — {state}, 재시작 0회" in result.answer
+    assert "OOM" not in result.answer
+
+
+def test_current_status_requires_cited_readiness():
+    result = finish(answer="", answer_kind="current_status")
+    assert result.status == "insufficient_evidence"
