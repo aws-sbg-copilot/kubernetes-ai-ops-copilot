@@ -70,17 +70,16 @@ demo:
     pullPolicy: IfNotPresent
   # 게임 상태가 프로세스 메모리에 있으므로 game Replica는 템플릿에서 1로 고정
   game:
-    maxPlayers: 8
-    # OOM 실험 때만 32 등으로 올림 (--set demo.game.playerMemoryMiB=32). 실험 후 0으로 복구
-    playerMemoryMiB: 0
-    # memory limit은 이후 OOMKilled 재현 시나리오의 기준값
+    maxPlayers: 50
+    # 10명까지 플레이할 여유를 두고 이후 접속을 늘려 OOM을 재현한다.
+    playerMemoryMiB: 16
     resources:
       requests:
         cpu: 50m
         memory: 64Mi
       limits:
         cpu: 150m
-        memory: 192Mi
+        memory: 256Mi
   web:
     resources:
       requests:

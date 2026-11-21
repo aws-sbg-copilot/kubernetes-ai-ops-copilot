@@ -8,6 +8,8 @@ metadata:
     {{- include "kubot.labels" . | nindent 4 }}
 spec:
   type: ClusterIP
+  # 게임 종료로 Pod가 NotReady여도 살아 있는 demo-web에 요청을 전달한다.
+  publishNotReadyAddresses: true
   selector:
     app.kubernetes.io/name: demo-api
   ports:

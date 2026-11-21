@@ -82,15 +82,21 @@ kubectl -n container-1 port-forward svc/frontend 18081:8081
 | frontend | 25m / 100m | 64Mi / 128Mi |
 | Agent | 75m / 250m | 128Mi / 384Mi |
 | MCP | 50m / 200m | 128Mi / 256Mi |
-| demo-game | 50m / 150m | 64Mi / 192Mi |
+| demo-game | 50m / 150m | 64Mi / 256Mi |
 | demo-web | 10m / 50m | 32Mi / 64Mi |
-| 합계 | 210m / 750m | 416Mi / 1024Mi |
+| 합계 | 210m / 750m | 416Mi / 1088Mi |
 
 이 초기값은 옛 CPU600m 한도를 넘으므로 로컬도 4주차 EKS 재현 quota로 검사한다. Pod 하나의 여러 컨테이너를 모두 합산한다.
 
 Deployment는 replica1·`Recreate`를 채택하고 짧은 중단을 허용한다. 컴포넌트별 변경 단위를 나눠 순차 업데이트한다. 하나의 Helm 변경으로 여러 Deployment가 동시에 갱신될 수 있으므로 Recreate만으로 순차 처리가 보장되지 않는다. rollout·기존 Pod 종료·자원 사용량을 확인하며 강제삭제로 우회하지 않는다.
 
-데모 정상값: `CELLVERSE_PLAYER_MEMORY_MIB=0`, `CELLVERSE_MAX_PLAYERS=8`, `CELLVERSE_DEV_MODE=0`. OOM 실험 초기값은32Mi/접속자·게임limit192Mi·1~8명 단계 증가다. 종료 인원을 예측값으로 확정하지 않는다. 실제 `lastState.terminated.reason=OOMKilled`와 restartCount를 관측한다. 정상 서버부터 측정하고 시연 종료 후 실험off로 복구한다. 선택적으로 게임limit384Mi 비교 시 전체limit1216Mi이나 실제 설정으로 재계산한다. 자동 복구 기능을 추가하는 것이 아니다.
+Helm 기본 배포는 시연 설정을 사용한다. 게임 서버의 동시 접속 상한은 50명, 접속당 실험 메모리는 16MiB, 게임 컨테이너 메모리 한도는 256Mi다. 10명이 접속하면 실험 버퍼 합계는 160MiB이며, 나머지 약 96MiB는 게임 서버가 쓸 수 있다. 10명 이상이 먼저 플레이한 뒤 접속자를 추가해 실제 종료 시점을 확인한다.
+
+`demo-game`에는 컨테이너별 `restartPolicy: Never`를 지정하고 `demo-api` Service에는 `publishNotReadyAddresses: true`를 설정한다. EKS 적용 전 팀 네임스페이스에서 렌더링한 Deployment를 서버 dry-run해 컨테이너별 재시작 정책이 허용되는지 확인한다.
+
+장애 중에는 `demo-game`의 `state.terminated.reason=OOMKilled`와 재시작 0회, `demo-web`의 준비 상태를 확인한다. 기존 탭의 재접속 안내와 새 탭의 게임 화면 로딩을 확인한 뒤 비공개 Kubot에서 진단한다.
+
+운영자는 같은 이미지 태그로 다시 배포하면서 `HELM_ARGS="--set demo.game.resources.limits.memory=384Mi --set demo.game.playerMemoryMiB=0"`를 추가한다. 새 Pod의 게임 메모리 한도를 384Mi로 올리고 실험용 할당을 끈다. 접속자 40명에게 16MiB씩 할당하면 버퍼만 640MiB가 필요하므로 복구 후에는 실험 할당을 끈 상태로 청중을 받는다. 차트 기준 복구 후 팀 메모리 limits 합계는 1216Mi이며 실제 quota를 확인한다. 기존 탭의 재접속과 플레이를 확인하고, 30~40명 동시 플레이는 실제 리허설에서 CPU·메모리와 함께 확인한다. 다음 OOM 시연 전에는 두 인자 없이 다시 배포해 256Mi와 접속당 16MiB로 되돌린다.
 
 개인 플레이 상태 복원은 별도 설정 없이 기본 동작한다. 브라우저 탭에 저장한 개인 상태를 재접속 시 전달하며 서명키·Secret·환경변수·DB·PVC·추가 Pod를 요구하지 않는다. Infra는 새 앱 이미지를 반영하면 된다. 기존 worker 1개·replica 1개와 OOM 실험 방식은 유지한다. 월드·실험 버퍼와 Kubernetes 복구는 별개이며 상세 동작·검증 절차는 `demo-app/README.md`를 따른다.
 
@@ -210,7 +216,7 @@ kubectl auth can-i get secrets --as=system:serviceaccount:container-1:kubernetes
 | 조치 | `playerMemoryMiB=32`, limit 384Mi | 5명 접속 196.6MiB(51%) 정상, 재접속·개인 상태 복원 확인. quota lim memory 1216Mi / 1280Mi |
 | 원복 | `make deploy` (기본 values) | quota lim memory 1Gi로 복귀 |
 
-실행 방법: `make deploy HELM_ARGS="--set demo.game.playerMemoryMiB=32"` → 탭 여러 개로 입장 → `kubectl -n container-1 describe pod -l app.kubernetes.io/name=demo-api`의 `Last State`로 판정. 한도 상향은 `--set demo.game.resources.limits.memory=384Mi`를 추가한다.
+당시 실행 방법: `make deploy HELM_ARGS="--set demo.game.playerMemoryMiB=32"` → 탭 여러 개로 입장 → `kubectl -n container-1 describe pod -l app.kubernetes.io/name=demo-api`의 `Last State`로 판정. 한도 상향은 `--set demo.game.resources.limits.memory=384Mi`를 추가한다.
 
 ### AI 진단 (비공개 8081, 실제 OpenAI·MCP)
 
