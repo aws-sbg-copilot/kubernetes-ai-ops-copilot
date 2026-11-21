@@ -200,7 +200,7 @@ function updateHUD() {
   }));
   if (!me.alive) {
     resetInput();
-    showResult("THE CIRCLE OF LIFE", "다시, 작은 시작.", `${me.eaten_by} 세포에게 흡수됐어요. 작아져도 괜찮아. 다시 자라면 돼.`, true);
+    showResult("ELIMINATED", "플레이 종료", `${me.eaten_by}에게 흡수됐어요.`, true);
   } else {
     $("result").hidden = true;
   }
