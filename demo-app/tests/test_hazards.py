@@ -1,7 +1,7 @@
 import pytest
 
-from cellverse.game import (Cell, Game, MAX_CELLS, MAX_MASS, MERGE_DELAY, SUPER_FOOD_MASS,
-                            ULTRA_FOOD_MASS, ULTRA_RESPAWN_DELAY)
+from cellverse.game import (Cell, Game, HEIGHT, MAX_CELLS, MAX_MASS, MERGE_DELAY, SUPER_FOOD_MASS,
+                            ULTRA_FOOD_MASS, ULTRA_RESPAWN_DELAY, WIDTH)
 
 
 def at_hazard(mass):
@@ -275,8 +275,8 @@ def test_cluster_physics_keeps_eight_fragments_finite_and_inside_world(at_wall):
         assert player.mass == total and len(player.cells) == 8
         for cell in player.cells:
             assert all(math.isfinite(v) for v in (cell.x, cell.y, cell.vx, cell.vy))
-            assert cell.radius <= cell.x <= 2400 - cell.radius
-            assert cell.radius <= cell.y <= 1600 - cell.radius
+            assert cell.radius <= cell.x <= WIDTH - cell.radius
+            assert cell.radius <= cell.y <= HEIGHT - cell.radius
 
 
 @pytest.mark.parametrize("masses", [[200] * 8, [1000, 600, 200, 100, 80, 60, 40, 20]])
