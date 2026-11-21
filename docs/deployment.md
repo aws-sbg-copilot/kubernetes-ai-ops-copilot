@@ -1,7 +1,7 @@
 # 배포 기준 — Minikube / 동아리 EKS
 
-갱신일: 2026-11-19. 3·4주차 워크북과 팀의 후속 설계 결정을 반영한다.
-**채택한 구현 기준이며 배포 성공 보고서가 아니다.** 현재 Helm에는 전체 컴포넌트 템플릿과 demo-api 한 Pod·두 컨테이너 구성이 있다. Makefile·공개 경로/접근 제어·배포용 env 연동 및 전체 배포 검증은 남아 있다. 실제 적용값과 검증 결과를 별도로 기록한다.
+갱신일: 2026-11-21. 3·4주차 워크북과 팀의 후속 설계 결정을 반영한다.
+**채택한 구현 기준이며 배포 성공 보고서가 아니다.** 현재 Helm에는 전체 컴포넌트 템플릿과 demo-api 한 Pod·두 컨테이너 구성이 있다. 실제 적용값과 검증 결과는 9절(Minikube, #34)·10절(EKS, #35)에 별도로 기록한다. EKS의 AI 진단은 MCP RBAC 적용 대기 중이다(10절 알려진 제한).
 
 ## 1. 이전 설계에서 변경한 것
 
@@ -102,11 +102,11 @@ Deployment는 replica1·`Recreate`를 채택하고 짧은 중단을 허용한다
 - `rbac.create`·`serviceAccount.create`와 기존 SA 참조를 지원한다. EKS 팀 계정은 Role/RoleBinding을 생성·조회할 수 없으므로(8절) **EKS는 `rbac.create=false`, SA는 차트 생성**으로 하고 Role `copilot-readonly`·RoleBinding `copilot-readonly-binding`은 운영진이 사전 생성한다. 팀 kubeconfig를 MCP Pod에 넣어 우회하지 않는다. 팀 계정에 serviceaccounts impersonate 권한이 있어 `--as`로 MCP SA 권한을 검증할 수 있다.
 - 기본 LLM Secret명은 `copilot-llm`, 키는 `OPENAI_API_KEY`. Agent에 필요한 키만 secretKeyRef로 주입하고 실제 비밀값은 Git·values·문서·이미지·캡처에 넣지 않는다.
 - Ingress class는alb, 고정 annotation은 group.name=sbg-demo / scheme=internet-facing / target-type=ip 및 팀 경로 healthcheck-path만. host/tls/defaultBackend 금지. Service는 ClusterIP, externalIPs 금지.
-- 팀 kubeconfig로 접속하며 AWS 계정·CLI를 기본 전제로 하지 않는다. 접속·버전·한도·권한·정책은 8절에서 실측했다. Outbound·ALB 상태는 배포 시(#35) 확인한다.
+- 팀 kubeconfig로 접속하며 AWS 계정·CLI를 기본 전제로 하지 않는다. 접속·버전·한도·권한·정책은 8절에서 실측했다. ALB·공개 경로는 10절에서 확인했고, Agent의 OpenAI outbound는 MCP RBAC 적용 후 AI E2E와 함께 확인한다.
 
 ## 6. 이미지·자동화
 
-공통 차트와 `helm/values-local.yaml`·`helm/values-eks.yaml`을 유지한다. EKS는 GHCR Public·linux/amd64·불변 Git SHA 태그, 로컬은 build/load다. 기본 repository는 `ghcr.io/aws-sbg-copilot/kubot-{frontend,agent-api,kubernetes-mcp,demo-app}`이며 조직 push 권한 부족 시 허용된 공개 GHCR 계정으로 repository만 override한다. 이미지 공개 전 비밀값·로컬 자료 미포함을 확인한다.
+공통 차트와 `helm/values-local.yaml`·`helm/values-eks.yaml`을 유지한다. EKS는 GHCR Public·linux/amd64·불변 Git SHA 태그, 로컬은 build/load다. repository는 `ghcr.io/g4hyun/kubot-{frontend,agent-api,kubernetes-mcp,demo-app}`이다. 조직(`aws-sbg-copilot`) GHCR은 멤버의 public 패키지 권한이 없어 허용된 개인 계정 GHCR로 override했다(#35). 이미지 공개 전 비밀값·로컬 자료 미포함을 확인한다.
 
 Makefile은 **구현할 계약**이다. build/load/lint/deploy/test/clean + push/ENV=eks deploy·test/rollback을 제공한다. local deploy만 quota를 적용하고 EKS는 건너뛴다. ENV는 values 선택이지 Context 전환이 아니다. make test의health smoke와 전체E2E는 별도다. CI의 자동 EKS 배포는 필수 범위가 아니다.
 
@@ -225,3 +225,65 @@ kubectl auth can-i get secrets --as=system:serviceaccount:container-1:kubernetes
 - 상태 조회형 질문에서 Agent가 `insufficient_evidence`를 반환하는 경우가 있다.
 - 로컬 port-forward 18080/18081을 다른 프로세스(로컬 `docker run` 컨테이너 등)가 점유하면 클러스터가 아닌 응답이 온다. `lsof -nP -iTCP:18080 -sTCP:LISTEN`으로 확인한다.
 - 커밋하면 TAG(Git SHA)가 바뀐다. 이미지를 다시 적재하지 않았으면 `TAG=<적재한 SHA>`를 지정한다. 없는 태그는 `ErrImagePull`로 멈춘다.
+
+
+## 10. EKS 배포 검증 결과 (#35, 2026-11-21 실측)
+
+조건: 팀 kubeconfig(context `container-1`, cluster `sbg-eks`, 주체 `team-deployer`), 릴리스 `app`, 이미지 `ghcr.io/g4hyun/kubot-*:ba60ac1`(Public·linux/amd64). EKS 결과이며 토큰·kubeconfig·Secret 값은 기록하지 않는다.
+
+### 이미지 (GHCR)
+
+| 항목 | 결과 |
+| --- | --- |
+| 레지스트리 | 조직 GHCR은 멤버 public 패키지 권한이 없어 개인 계정 `ghcr.io/g4hyun`으로 override |
+| 공개 전 정리 | agent `uv:latest` → `uv:0.13.9` 고정, MCP `.dockerignore` 추가, `__pycache__`·`.env`·키 패턴을 하위 경로(`**/`)까지 제외 (MCP 이미지에 로컬 `__pycache__`가 들어간 것을 확인 후 수정) |
+| `make push` | 4개 이미지 `ba60ac1` push 성공 |
+| 공개·아키텍처 | `docker logout` 상태에서 `docker manifest inspect` 4개 모두 성공, `architecture: amd64` |
+
+### 배포·경로
+
+| 항목 | 결과 |
+| --- | --- |
+| Secret | `copilot-llm` 수동 생성(배포 전이라 `make secret`의 rollout restart 생략) |
+| `make lint ENV=eks` → `make deploy ENV=eks TAG=ba60ac1` | 4 Pod / 5컨테이너 Running, RESTARTS 0 |
+| Ingress | ADDRESS = 공용 ALB `k8s-sbgdemo-efa2aa8cf7-2001705629.ap-northeast-2.elb.amazonaws.com` |
+| `make test ENV=eks` | `http://<ALB>/container-1/health` → 200 |
+| 공개 ALB `/container-1/api/chat`(POST)·`/container-1/api/config` | 둘 다 403 (공개 listener `/api/` 차단) |
+| 공개 게임 | Origin 추가 후 ALB 주소에서 입장·플레이 성공, `ws` 101 |
+
+### 트러블슈팅: 공개 게임 WebSocket 연결 실패
+
+| 단계 | 내용 |
+| --- | --- |
+| 증상 | ALB `/container-1/game/`에서 PLAY 시 "연결 실패". 브라우저 `ws` 요청은 응답 헤더 없음(Provisional headers) |
+| 원인 | demo-game 로그 `"WebSocket /ws" 403`, `connection rejected (403 Forbidden)`. 요청은 Nginx를 거쳐 게임 서버까지 도달했으나 `CELLVERSE_ALLOWED_ORIGINS`에 ALB Origin이 없어 거부 |
+| 조치 | `values-eks.yaml`의 `demo.allowedOrigins`에 `http://<ALB DNS>`(경로 없음) 추가 → `make deploy ENV=eks TAG=ba60ac1` (helm revision 2) |
+| 재검증 | Pod env에 ALB Origin 반영 확인, 같은 주소에서 `ws` 101·"서버 연결됨" |
+| 참고 | upgrade 직후 Recreate 공백(약 30초) 동안 접속하면 계속 실패로 보인다. 새 Pod Ready 후 재시도한다 |
+
+### OOM 실험
+
+| 구분 | 설정 | 관측 |
+| --- | --- | --- |
+| 장애 | `HELM_ARGS="--set demo.game.playerMemoryMiB=32"`, demo-game limit 192Mi, 접속자 단계 증가 (revision 3) | demo-game `OOMKilled` 관측 <!-- TODO: exit code·restartCount·발생 인원 기입 --> |
+| 원복 | `make deploy ENV=eks TAG=ba60ac1` (revision 4) | `Player당 0 MiB`, 4명 접속 36MiB / 192MiB(19%) |
+
+Copilot 진단 단계는 아래 RBAC 제한으로 보류했다. Role 적용 후 OOM을 다시 재현해 진단까지 한 흐름으로 기록한다.
+
+### helm history
+
+| revision | 내용 |
+| --- | --- |
+| 1 | 최초 설치 (`ba60ac1`) |
+| 2 | 공용 ALB Origin 추가 |
+| 3 | OOM 실험 on (`playerMemoryMiB=32`) |
+| 4 | 실험 off 복구 |
+| 5 | 새 태그 `7c572e5`로 업데이트 (`make push` → `make deploy ENV=eks`), 4개 Deployment 교체 |
+| 6 | `make rollback ENV=eks` → `Rollback to 4`, 이미지 4개 `ba60ac1` 복귀 확인 |
+
+업데이트·롤백 모두 Recreate로 demo-api에 약 30초 공백이 생겼고, 옛 demo-api Pod은 grace period 후 `Error`로 종료됐다(9절 알려진 제한과 동일).
+
+### 알려진 제한 (EKS)
+
+- MCP SA `kubernetes-mcp-reader`는 존재하고 Deployment가 사용 중이지만 `kubectl auth can-i list pods --as=system:serviceaccount:container-1:kubernetes-mcp-reader` 결과가 `no`다. 운영진 사전 생성 Role `copilot-readonly`/RoleBinding `copilot-readonly-binding`이 아직 적용되지 않은 것으로 보고 재요청했다(2026-11-21). 적용 전에는 EKS에서 MCP 조회가 403이라 AI 진단이 불가하다.
+- 비공개 8081 port-forward 경로의 AI E2E와 Agent의 OpenAI outbound는 RBAC 적용 후 확인한다.

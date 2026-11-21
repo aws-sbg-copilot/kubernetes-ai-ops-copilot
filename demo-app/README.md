@@ -21,7 +21,7 @@ FastAPI + WebSocket 서버와 HTML Canvas + JavaScript 화면으로 만든 단�
 | 화면 health probe | `demo-web` 컨테이너 8080 포트의 `/`, 200 응답 |
 | ALB health | `/container-1/health`를 Frontend Nginx에서 200으로 응답하도록 연동. 게임 `/healthz`와 별개이며 전체 시스템 정상의 증거가 아님 |
 | worker / replica / 업데이트 | 게임 worker 1개·replica 1개 유지. 현재 Deployment는 `Recreate`이며 교체 중 잠깐 중단 허용 |
-| EKS 이미지 | `ghcr.io/aws-sbg-copilot/kubot-demo-app:<새 태그>`가 현재 values의 대상. Public·`linux/amd64`·불변 새 태그 사용. `REPLACE_ME`는 배포 전에 교체 |
+| EKS 이미지 | `ghcr.io/g4hyun/kubot-demo-app:<새 태그>`가 현재 values의 대상. Public·`linux/amd64`·불변 새 태그 사용. `REPLACE_ME`는 배포 전에 교체 |
 
 `demo-game`·`demo-web`은 **컨테이너 이름이며 Kubernetes Service DNS가 아닙니다.** Nginx는 같은 Namespace의 `demo-api:8000`·`demo-api:8080`으로 연결합니다. 브라우저에는 내부 Service 이름을 전달하지 않습니다.
 
