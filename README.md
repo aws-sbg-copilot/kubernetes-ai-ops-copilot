@@ -4,7 +4,7 @@
 
 이 프로젝트는 AWS Cloud Club SBG의 **5인 팀 MVP 프로젝트**입니다. 사용자가 웹에서 "이 Pod는 왜 재시작돼?"라고 질문하면, Agent가 MCP 도구를 선택해 Kubernetes API를 조회하고 **관측 사실·원인 후보·권장 확인 사항**을 반환합니다.
 
-**현재 상태 (2026-11-17 문서 확인):** Frontend 입력 UI, Agent HTTP/설정·오류 처리, MCP 조회 Tool 6개, Demo 게임과 컴포넌트 Dockerfile·CI가 있습니다. 실제 Agent Loop와 Frontend API 연결, 전체 Helm 및 EKS 검증은 남아 있습니다. 로컬 미커밋 기능이나 테스트 파일 존재만으로 실행 성공을 주장하지 않습니다.
+**현재 상태 (2026-11-21 문서 확인):** Frontend 입력 UI, Agent HTTP/설정·오류 처리, MCP 조회 Tool 6개, Demo 게임과 컴포넌트 Dockerfile·CI가 있습니다. EKS에는 Helm으로 배포해 공용 ALB 게임·공개 API 차단·업데이트/롤백까지 확인했고, EKS의 AI 진단은 MCP RBAC 적용 대기 중입니다([배포 기준 10절](docs/deployment.md)). 로컬 미커밋 기능이나 테스트 파일 존재만으로 실행 성공을 주장하지 않습니다.
 
 ## MVP에서 만드는 것
 
@@ -126,7 +126,7 @@ kubectl -n container-1 port-forward svc/frontend 18080:80 18081:8081
 
 컴포넌트별 실제 실행 명령은 [Frontend](frontend/README.md), [Agent](agent-api/README.md), [MCP](kubernetes-mcp/README.md), [Demo](demo-app/README.md)를 참고합니다.
 
-**[배포 기준](docs/deployment.md)이 3·4주차 반영 기준입니다.** 예전 두 Namespace 배포 예시는 이 실습에 적용하지 않습니다. 현재 차트에는 전체 컴포넌트와 `demo-api` 한 Pod·두 컨테이너 템플릿이 있습니다. Minikube에서는 위 Makefile 절차로 전체 배포·health·공개/비공개 분리를 확인했습니다. EKS 배포는 4주차(#35)에서 검증합니다.
+**[배포 기준](docs/deployment.md)이 3·4주차 반영 기준입니다.** 예전 두 Namespace 배포 예시는 이 실습에 적용하지 않습니다. 현재 차트에는 전체 컴포넌트와 `demo-api` 한 Pod·두 컨테이너 템플릿이 있습니다. Minikube에서는 위 Makefile 절차로 전체 배포·health·공개/비공개 분리를 확인했습니다. EKS 배포 결과(#35)는 [배포 기준 10절](docs/deployment.md)에 기록했습니다.
 
 | 기준 | 채택한 설계 |
 | --- | --- |
@@ -135,7 +135,7 @@ kubectl -n container-1 port-forward svc/frontend 18080:80 18081:8081
 | 내부 Agent | Service8000→컨테이너8001 |
 | 공개 경로 | /container-1/game/ 및 정적 안내·health |
 | 실제 AI 진단 | 비공개8081을 로컬port-forward, 공개API403 |
-| EKS 이미지 | 공개GHCR·linux/amd64·불변 새태그 |
+| EKS 이미지 | 공개GHCR(`ghcr.io/g4hyun/kubot-*`)·linux/amd64·불변 새태그 |
 | 업데이트 | replica1·Recreate·순차, 잠깐 중단 허용 |
 
 EKS는 제공 kubeconfig로 접속합니다. Namespace/Quota/LimitRange는 운영진 관리이며 수정하지 않습니다. 현재 HTTP ALB에 AI를 공개하지 않고, 공개AI가 평가에 필요하면 TLS/접근보호와 인정 범위를 운영진과 해결합니다.
@@ -194,6 +194,6 @@ git remote -v
 - [ ] OOMKilled 실제 재현 및 원인 근거 검증
 - [ ] 대상 Namespace 이외 조회 / 쓰기 RBAC 거부
 - [x] Minikube에 Helm으로 재현 가능한 배포
-- [ ] 허가된 EKS에서 동일 기능 검증 (클러스터 제공 조건 확인 후)
+- [ ] 허가된 EKS에서 동일 기능 검증 — 배포·공개 게임·공개 API 403·OOMKilled·업데이트/롤백 완료, AI 진단은 MCP RBAC 대기
 
 자세한 구현 제약과 계약 예시는 위의 `docs/` 문서에서 확인합니다.

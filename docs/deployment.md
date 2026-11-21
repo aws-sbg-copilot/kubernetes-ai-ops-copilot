@@ -1,7 +1,7 @@
 # 배포 기준 — Minikube / 동아리 EKS
 
 갱신일: 2026-11-21. 3·4주차 워크북과 팀의 후속 설계 결정을 반영한다.
-**채택한 구현 기준이며 배포 성공 보고서가 아니다.** 현재 Helm에는 전체 컴포넌트 템플릿과 demo-api 한 Pod·두 컨테이너 구성이 있다. Makefile·공개 경로/접근 제어·배포용 env 연동 및 전체 배포 검증은 남아 있다. 실제 적용값과 검증 결과를 별도로 기록한다.
+**채택한 구현 기준이며 배포 성공 보고서가 아니다.** 현재 Helm에는 전체 컴포넌트 템플릿과 demo-api 한 Pod·두 컨테이너 구성이 있다. 실제 적용값과 검증 결과는 9절(Minikube, #34)·10절(EKS, #35)에 별도로 기록한다. EKS의 AI 진단은 MCP RBAC 적용 대기 중이다(10절 알려진 제한).
 
 ## 1. 이전 설계에서 변경한 것
 
@@ -102,7 +102,7 @@ Deployment는 replica1·`Recreate`를 채택하고 짧은 중단을 허용한다
 - `rbac.create`·`serviceAccount.create`와 기존 SA 참조를 지원한다. EKS 팀 계정은 Role/RoleBinding을 생성·조회할 수 없으므로(8절) **EKS는 `rbac.create=false`, SA는 차트 생성**으로 하고 Role `copilot-readonly`·RoleBinding `copilot-readonly-binding`은 운영진이 사전 생성한다. 팀 kubeconfig를 MCP Pod에 넣어 우회하지 않는다. 팀 계정에 serviceaccounts impersonate 권한이 있어 `--as`로 MCP SA 권한을 검증할 수 있다.
 - 기본 LLM Secret명은 `copilot-llm`, 키는 `OPENAI_API_KEY`. Agent에 필요한 키만 secretKeyRef로 주입하고 실제 비밀값은 Git·values·문서·이미지·캡처에 넣지 않는다.
 - Ingress class는alb, 고정 annotation은 group.name=sbg-demo / scheme=internet-facing / target-type=ip 및 팀 경로 healthcheck-path만. host/tls/defaultBackend 금지. Service는 ClusterIP, externalIPs 금지.
-- 팀 kubeconfig로 접속하며 AWS 계정·CLI를 기본 전제로 하지 않는다. 접속·버전·한도·권한·정책은 8절에서 실측했다. Outbound·ALB 상태는 배포 시(#35) 확인한다.
+- 팀 kubeconfig로 접속하며 AWS 계정·CLI를 기본 전제로 하지 않는다. 접속·버전·한도·권한·정책은 8절에서 실측했다. ALB·공개 경로는 10절에서 확인했고, Agent의 OpenAI outbound는 MCP RBAC 적용 후 AI E2E와 함께 확인한다.
 
 ## 6. 이미지·자동화
 
@@ -270,7 +270,7 @@ kubectl auth can-i get secrets --as=system:serviceaccount:container-1:kubernetes
 
 Copilot 진단 단계는 아래 RBAC 제한으로 보류했다. Role 적용 후 OOM을 다시 재현해 진단까지 한 흐름으로 기록한다.
 
-### helm history (중간)
+### helm history
 
 | revision | 내용 |
 | --- | --- |
@@ -278,8 +278,10 @@ Copilot 진단 단계는 아래 RBAC 제한으로 보류했다. Role 적용 후 
 | 2 | 공용 ALB Origin 추가 |
 | 3 | OOM 실험 on (`playerMemoryMiB=32`) |
 | 4 | 실험 off 복구 |
+| 5 | 새 태그 `7c572e5`로 업데이트 (`make push` → `make deploy ENV=eks`), 4개 Deployment 교체 |
+| 6 | `make rollback ENV=eks` → `Rollback to 4`, 이미지 4개 `ba60ac1` 복귀 확인 |
 
-새 태그 업데이트와 `make rollback`은 이후 추가한다.
+업데이트·롤백 모두 Recreate로 demo-api에 약 30초 공백이 생겼고, 옛 demo-api Pod은 grace period 후 `Error`로 종료됐다(9절 알려진 제한과 동일).
 
 ### 알려진 제한 (EKS)
 
