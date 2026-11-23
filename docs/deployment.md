@@ -1,7 +1,7 @@
 # 배포 기준 — Minikube / 동아리 EKS
 
-갱신일: 2026-11-21. 3·4주차 워크북과 팀의 후속 설계 결정을 반영한다.
-**채택한 구현 기준이며 배포 성공 보고서가 아니다.** 현재 Helm에는 전체 컴포넌트 템플릿과 demo-api 한 Pod·두 컨테이너 구성이 있다. 실제 적용값과 검증 결과는 9절(Minikube, #34)·10절(EKS, #35)에 별도로 기록한다. EKS의 AI 진단은 MCP RBAC 적용 대기 중이다(10절 알려진 제한).
+갱신일: 2026-11-23. 3·4주차 워크북과 팀의 후속 설계 결정을 반영한다.
+**채택한 구현 기준이며 배포 성공 보고서가 아니다.** 현재 Helm에는 전체 컴포넌트 템플릿과 demo-api 한 Pod·두 컨테이너 구성이 있다. 실제 적용값과 검증 결과는 9절(Minikube, #34)·10절(EKS, #35)에 별도로 기록한다. EKS의 MCP RBAC는 운영진이 적용했고(2026-11-23), 비공개 8081 경로의 AI 진단까지 확인했다(10절).
 
 ## 1. 이전 설계에서 변경한 것
 
@@ -108,7 +108,7 @@ Helm 기본 배포는 시연 설정을 사용한다. 게임 서버의 동시 접
 - `rbac.create`·`serviceAccount.create`와 기존 SA 참조를 지원한다. EKS 팀 계정은 Role/RoleBinding을 생성·조회할 수 없으므로(8절) **EKS는 `rbac.create=false`, SA는 차트 생성**으로 하고 Role `copilot-readonly`·RoleBinding `copilot-readonly-binding`은 운영진이 사전 생성한다. 팀 kubeconfig를 MCP Pod에 넣어 우회하지 않는다. 팀 계정에 serviceaccounts impersonate 권한이 있어 `--as`로 MCP SA 권한을 검증할 수 있다.
 - 기본 LLM Secret명은 `copilot-llm`, 키는 `OPENAI_API_KEY`. Agent에 필요한 키만 secretKeyRef로 주입하고 실제 비밀값은 Git·values·문서·이미지·캡처에 넣지 않는다.
 - Ingress class는alb, 고정 annotation은 group.name=sbg-demo / scheme=internet-facing / target-type=ip 및 팀 경로 healthcheck-path만. host/tls/defaultBackend 금지. Service는 ClusterIP, externalIPs 금지.
-- 팀 kubeconfig로 접속하며 AWS 계정·CLI를 기본 전제로 하지 않는다. 접속·버전·한도·권한·정책은 8절에서 실측했다. ALB·공개 경로는 10절에서 확인했고, Agent의 OpenAI outbound는 MCP RBAC 적용 후 AI E2E와 함께 확인한다.
+- 팀 kubeconfig로 접속하며 AWS 계정·CLI를 기본 전제로 하지 않는다. 접속·버전·한도·권한·정책은 8절에서 실측했다. ALB·공개 경로와 Agent의 OpenAI outbound·AI E2E는 10절에서 확인했다.
 
 ## 6. 이미지·자동화
 
@@ -180,7 +180,7 @@ EKS 릴리스는app, 배포는Infra 한명만 수행한다. 실제 Context/Names
 
 - EKS: `rbac.create=false`(values-eks.yaml), `mcp.serviceAccount.create=true` 유지.
 - 운영진 사전 생성 요청: Role `copilot-readonly`(pods·pods/log·events, deployments·replicasets get/list), RoleBinding `copilot-readonly-binding` → SA `kubernetes-mcp-reader`.
-- 운영진 생성 요청 완료(2026-11-19). 팀 계정은 Role을 조회할 수 없으므로 생성 여부는 #35 배포 시 다음으로 검증한다.
+- 운영진 생성 요청 완료(2026-11-19), 적용 완료(2026-11-23). 팀 계정은 Role을 조회할 수 없으므로 아래 `--as` 검사로 확인했다. 결과는 10절 "MCP RBAC 적용·AI 진단".
 
 ```bash
 kubectl auth can-i list pods --as=system:serviceaccount:container-1:kubernetes-mcp-reader        # yes
@@ -274,7 +274,7 @@ kubectl auth can-i get secrets --as=system:serviceaccount:container-1:kubernetes
 | 장애 | `HELM_ARGS="--set demo.game.playerMemoryMiB=32"`, demo-game limit 192Mi, 접속자 단계 증가 (revision 3) | demo-game `OOMKilled` 관측 <!-- TODO: exit code·restartCount·발생 인원 기입 --> |
 | 원복 | `make deploy ENV=eks TAG=ba60ac1` (revision 4) | `Player당 0 MiB`, 4명 접속 36MiB / 192MiB(19%) |
 
-Copilot 진단 단계는 아래 RBAC 제한으로 보류했다. Role 적용 후 OOM을 다시 재현해 진단까지 한 흐름으로 기록한다.
+당시에는 RBAC 미적용으로 Copilot 진단 단계를 보류했다. RBAC는 2026-11-23 적용됐으며(아래), OOM 재현부터 진단·복구까지 한 흐름은 시연 리허설에서 기록한다.
 
 ### helm history
 
@@ -289,7 +289,30 @@ Copilot 진단 단계는 아래 RBAC 제한으로 보류했다. Role 적용 후 
 
 업데이트·롤백 모두 Recreate로 demo-api에 약 30초 공백이 생겼고, 옛 demo-api Pod은 grace period 후 `Error`로 종료됐다(9절 알려진 제한과 동일).
 
+### MCP RBAC 적용·AI 진단 (2026-11-23 실측)
+
+운영진이 Role `copilot-readonly`·RoleBinding `copilot-readonly-binding`(→ SA `kubernetes-mcp-reader`)을 `container-1`에 적용했다. 차트는 `rbac.create=false`로 SA만 만들며, 이름·권한이 차트의 `role.yaml`과 같아 차트 수정은 없다. RBAC는 요청마다 검사하므로 MCP Pod 재시작 없이 반영됐다.
+
+팀 kubeconfig에서 `SA=system:serviceaccount:container-1:kubernetes-mcp-reader`로 확인했다.
+
+| 검사 | 결과 | 의미 |
+| --- | --- | --- |
+| `list pods`, `get pods/log` (운영진 확인) | yes | Pod 목록·로그 조회 |
+| `list events`, `get deployments.apps`, `list replicasets.apps` | yes | MCP 도구 6개가 쓰는 API 모두 허용 |
+| `get secrets` | no | Secret 미허용 |
+| `delete pods` | no | 쓰기 미허용 |
+| `list pods -n default` | no | 다른 Namespace 미허용 |
+
+AI 진단(비공개 8081, `kubectl -n container-1 port-forward svc/frontend 18081:8081` → `http://127.0.0.1:18081/container-1/`):
+
+| 질문 | 결과 |
+| --- | --- |
+| "container-1에서 demo-api Pod 상태 알려줘" | `answered`, HTTP 200, 37.6s, tool call 2개·evidence 26개. `get_pod`은 이름을 `demo-api`로 호출해 실패(해당 이름의 Pod 없음), 이어서 `list_pods` 성공으로 `demo-api-588c7485f5-62zvq` Running, demo-game·demo-web Ready·restartCount 0을 근거로 답변 |
+
+같은 시간대 MCP 로그는 `POST /mcp` 200만 있고 Forbidden은 없었다. Frontend → Agent → MCP → Kubernetes API 경로와 Agent의 OpenAI outbound가 EKS에서 동작함을 확인했다.
+
 ### 알려진 제한 (EKS)
 
-- MCP SA `kubernetes-mcp-reader`는 존재하고 Deployment가 사용 중이지만 `kubectl auth can-i list pods --as=system:serviceaccount:container-1:kubernetes-mcp-reader` 결과가 `no`다. 운영진 사전 생성 Role `copilot-readonly`/RoleBinding `copilot-readonly-binding`이 아직 적용되지 않은 것으로 보고 재요청했다(2026-11-21). 적용 전에는 EKS에서 MCP 조회가 403이라 AI 진단이 불가하다.
-- 비공개 8081 port-forward 경로의 AI E2E와 Agent의 OpenAI outbound는 RBAC 적용 후 확인한다.
+- ~~MCP RBAC 미적용으로 EKS AI 진단 불가~~ → 2026-11-23 해결(위 "MCP RBAC 적용·AI 진단").
+- Pod 이름을 정확히 주지 않으면 Agent가 `get_pod`을 Deployment 이름으로 먼저 호출해 한 번 실패한 뒤 `list_pods`로 찾는다. 답변은 정상이며, 시연 질문에는 정확한 Pod 이름을 넣으면 깔끔하다.
+- OOM 재현 → Kubot 진단 → 복구 전체 흐름은 #68 시연 설정으로 리허설 후 기록한다.
