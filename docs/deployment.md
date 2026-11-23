@@ -271,10 +271,10 @@ kubectl auth can-i get secrets --as=system:serviceaccount:container-1:kubernetes
 
 | 구분 | 설정 | 관측 |
 | --- | --- | --- |
-| 장애 | `HELM_ARGS="--set demo.game.playerMemoryMiB=32"`, demo-game limit 192Mi, 접속자 단계 증가 (revision 3) | demo-game `OOMKilled` 관측 <!-- TODO: exit code·restartCount·발생 인원 기입 --> |
+| 장애 | `HELM_ARGS="--set demo.game.playerMemoryMiB=32"`, demo-game limit 192Mi, 접속자 단계 증가 (revision 3) | demo-game `OOMKilled` 관측 (당시 발생 인원·exit code는 기록하지 못함. 2026-11-23 리허설로 대체) |
 | 원복 | `make deploy ENV=eks TAG=ba60ac1` (revision 4) | `Player당 0 MiB`, 4명 접속 36MiB / 192MiB(19%) |
 
-당시에는 RBAC 미적용으로 Copilot 진단 단계를 보류했다. RBAC는 2026-11-23 적용됐으며(아래), OOM 재현부터 진단·복구까지 한 흐름은 시연 리허설에서 기록한다.
+당시에는 RBAC 미적용으로 Copilot 진단 단계를 보류했다. RBAC 적용 후 #68 시연 설정으로 재현·진단·복구를 한 흐름으로 확인했다(아래 "OOM 시연 리허설").
 
 ### helm history
 
@@ -286,8 +286,38 @@ kubectl auth can-i get secrets --as=system:serviceaccount:container-1:kubernetes
 | 4 | 실험 off 복구 |
 | 5 | 새 태그 `7c572e5`로 업데이트 (`make push` → `make deploy ENV=eks`), 4개 Deployment 교체 |
 | 6 | `make rollback ENV=eks` → `Rollback to 4`, 이미지 4개 `ba60ac1` 복귀 확인 |
+| 7 | `b02af34`(#68) 배포 **failed**: demo-api 필드 충돌(아래 트러블슈팅). 다른 3개 Deployment만 교체됨 |
+| 8 | `make deploy ENV=eks HELM_ARGS="--force-conflicts"` → 시연 설정(256Mi·16MiB·`restartPolicy: Never`) 반영 |
+| 9 | 리허설 복구: `--set demo.game.resources.limits.memory=384Mi --set demo.game.playerMemoryMiB=0` |
 
 업데이트·롤백 모두 Recreate로 demo-api에 약 30초 공백이 생겼고, 옛 demo-api Pod은 grace period 후 `Error`로 종료됐다(9절 알려진 제한과 동일).
+
+### 트러블슈팅: Helm 배포 필드 충돌 (2026-11-23)
+
+| 항목 | 내용 |
+| --- | --- |
+| 증상 | `make deploy ENV=eks`(revision 7)가 `conflict occurred while applying object container-1/demo-api ... conflicts with "kubectl-patch" / "kubectl-set"`로 실패. `make test`는 200이었지만 demo-api Pod만 이전 버전(AGE 18h)으로 남음 |
+| 원인 | 11/22 실험 중 `kubectl patch`(demo-game memory limit 384Mi)와 `kubectl set env`(`CELLVERSE_PLAYER_MEMORY_MIB=32`)로 Deployment를 직접 수정. 서버 측 적용에서 두 필드의 소유자(field manager)가 Helm이 아니게 되어 Helm이 덮어쓰기를 거부 |
+| 확인 | `kubectl -n container-1 get deploy demo-api --show-managed-fields -o yaml`에서 `manager: kubectl-patch`·`kubectl-set`과 수정 시각 확인 |
+| 조치 | 팀 확인 후 `make deploy ENV=eks HELM_ARGS="--force-conflicts"`(revision 8)로 필드 소유권을 Helm으로 회수 |
+| 재검증 | demo-api 새 Pod, demo-game `b02af34`·256Mi·`restartPolicy: Never` 확인 |
+| 재발 방지 | 클러스터 값은 `kubectl`로 직접 바꾸지 않고 `make deploy ... HELM_ARGS="--set ..."`로만 변경한다. 배포 후에는 `make test`뿐 아니라 Pod AGE·이미지 태그까지 확인한다 |
+
+### OOM 시연 리허설 (2026-11-23 실측, #68 설정)
+
+설정: demo-game limit 256Mi, 접속당 실험 할당 16MiB, 동시 접속 상한 50명, demo-game 컨테이너 `restartPolicy: Never`. 배포 전 server dry-run 결과에 컨테이너 `restartPolicy: Never`가 남아 있음을 확인했다(EKS v1.36, ContainerRestartRules 기본 활성).
+
+| 단계 | 결과 |
+| --- | --- |
+| 장애 | 공용 ALB `/container-1/game/`로 접속자를 늘려 **14번째 접속에서** demo-game `OOMKilled`. Pod `1/2`, RESTARTS 0으로 재시작 없이 종료 상태 유지, demo-web은 동작 |
+| 진단 | 비공개 8081 Kubot: "demo-api-6b5698bf6c-7w4lg Pod의 demo-game 컨테이너가 왜 종료됐어?" → `answered`, 31.7s, `get_pod` 1회·evidence 24개. `state.terminated.reason=OOMKilled`, restartCount 0, limits.memory 256Mi를 근거로 진단하고 근본 원인 확정은 추가 조회가 필요하다고 한계를 명시 |
+| 복구 | `make deploy ENV=eks HELM_ARGS="--set demo.game.resources.limits.memory=384Mi --set demo.game.playerMemoryMiB=0"`(revision 9) → 새 Pod `2/2 Running`, 설정 `384Mi`·`0` 확인. 기존 게임 탭이 자동 재접속해 플레이 재개 |
+
+추가 관찰:
+
+- "…Pod의 이벤트 보여줘"는 정상 시작 이벤트만 반환했다. OOMKilled는 Pod 상태에만 기록되고, 재시작이 없으므로 BackOff 이벤트도 생기지 않는다. 시연 증거는 `get_pod` 결과로 충분하다.
+- 로그·이벤트를 한 번에 분석하라는 질문은 tool call 5회 후 `REQUEST_TIMEOUT`(Agent 전체 60초)이었다. 그중 `get_pod_logs` 1회는 재시작이 없는데 이전 실행 로그를 요청해 실패한 것으로 보인다. 시연 질문은 짧게 나눈다.
+- 데모 전에는 인자 없이 `make deploy ENV=eks`로 시연 설정(256Mi·16MiB)으로 되돌린다.
 
 ### MCP RBAC 적용·AI 진단 (2026-11-23 실측)
 
@@ -315,4 +345,6 @@ AI 진단(비공개 8081, `kubectl -n container-1 port-forward svc/frontend 1808
 
 - ~~MCP RBAC 미적용으로 EKS AI 진단 불가~~ → 2026-11-23 해결(위 "MCP RBAC 적용·AI 진단").
 - Pod 이름을 정확히 주지 않으면 Agent가 `get_pod`을 Deployment 이름으로 먼저 호출해 한 번 실패한 뒤 `list_pods`로 찾는다. 답변은 정상이며, 시연 질문에는 정확한 Pod 이름을 넣으면 깔끔하다.
-- OOM 재현 → Kubot 진단 → 복구 전체 흐름은 #68 시연 설정으로 리허설 후 기록한다.
+- EKS에 metrics-server(Metrics API)가 없어 `kubectl top`으로 메모리·CPU를 볼 수 없다. 복구 후 30~40명 동시 플레이 시 CPU(limit 150m) 여유는 아직 확인하지 않았다.
+- Agent 전체 제한 시간이 60초이고 Helm 값으로 조정할 수 없다. 여러 Tool과 긴 로그가 필요한 질문은 시간 초과될 수 있다.
+- restartCount가 0인데도 Agent가 `previous=true` 로그를 요청해 한 번 실패하는 경우가 있다.
