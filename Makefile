@@ -12,7 +12,7 @@ RELEASE := app
 ALB ?=
 # rollback 대상 revision. 비워두면 직전 revision
 REV ?=
-# deploy에 덧붙일 helm 옵션 (예: HELM_ARGS="--set demo.game.playerMemoryMiB=32")
+# 시연 복구 예: HELM_ARGS="--set demo.game.resources.limits.memory=384Mi --set demo.game.playerMemoryMiB=0"
 HELM_ARGS ?=
 
 CHART := helm/kubernetes-ai-ops-copilot

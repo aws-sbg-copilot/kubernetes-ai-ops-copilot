@@ -7,13 +7,14 @@ import unicodedata
 from dataclasses import dataclass, field
 from uuid import uuid4
 
-WIDTH, HEIGHT = 2400, 1600
+WIDTH, HEIGHT = 2940, 1960
 START_MASS = 100
 MAX_MASS = 40_000
 FOOD_MASS, SUPER_FOOD_MASS, ULTRA_FOOD_MASS = 5, 50, 200
 ULTRA_RESPAWN_DELAY = 60.0
 SPAWN_SHIELD = 3.0
-HAZARD_RADII = (24, 32, 42)
+# One radius per map position, ordered row by row. Two positions use 2.5× radii.
+HAZARD_RADII = (24, 32, 42, 24, 32, 105, 24, 80, 42)
 MAX_CELLS = 8
 MERGE_DELAY = 30.0
 PHYSICS_STEP = 1 / 60
@@ -106,8 +107,8 @@ class Game:
         self.hazards = [
             {"id": i, "x": (i % 3 + 1) * WIDTH / 4 + landmarks.uniform(-80, 80),
              "y": (i // 3 + 1) * HEIGHT / 4 + landmarks.uniform(-60, 60),
-             "radius": HAZARD_RADII[i % len(HAZARD_RADII)]}
-            for i in range(min(hazard_count, 9))
+             "radius": radius}
+            for i, radius in enumerate(HAZARD_RADII[:max(0, hazard_count)])
         ]
         self.food = [self._food(i, kind=("ultra" if food_count >= 60 and i >= food_count - 2
                                        else "super" if i % 45 == 0 else "normal"))
