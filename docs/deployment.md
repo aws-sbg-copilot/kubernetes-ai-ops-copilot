@@ -1,7 +1,7 @@
 # 배포 기준 — Minikube / 동아리 EKS
 
-갱신일: 2026-11-21. 3·4주차 워크북과 팀의 후속 설계 결정을 반영한다.
-**채택한 구현 기준이며 배포 성공 보고서가 아니다.** 현재 Helm에는 전체 컴포넌트 템플릿과 demo-api 한 Pod·두 컨테이너 구성이 있다. 실제 적용값과 검증 결과는 9절(Minikube, #34)·10절(EKS, #35)에 별도로 기록한다. EKS의 AI 진단은 MCP RBAC 적용 대기 중이다(10절 알려진 제한).
+갱신일: 2026-11-23. 3·4주차 워크북과 팀의 후속 설계 결정을 반영한다.
+**채택한 구현 기준이며 배포 성공 보고서가 아니다.** 현재 Helm에는 전체 컴포넌트 템플릿과 demo-api 한 Pod·두 컨테이너 구성이 있다. 실제 적용값과 검증 결과는 9절(Minikube, #34)·10절(EKS, #35)에 별도로 기록한다. EKS의 MCP RBAC는 운영진이 적용했고(2026-11-23), 비공개 8081 경로의 AI 진단까지 확인했다(10절).
 
 ## 1. 이전 설계에서 변경한 것
 
@@ -108,7 +108,7 @@ Helm 기본 배포는 시연 설정을 사용한다. 게임 서버의 동시 접
 - `rbac.create`·`serviceAccount.create`와 기존 SA 참조를 지원한다. EKS 팀 계정은 Role/RoleBinding을 생성·조회할 수 없으므로(8절) **EKS는 `rbac.create=false`, SA는 차트 생성**으로 하고 Role `copilot-readonly`·RoleBinding `copilot-readonly-binding`은 운영진이 사전 생성한다. 팀 kubeconfig를 MCP Pod에 넣어 우회하지 않는다. 팀 계정에 serviceaccounts impersonate 권한이 있어 `--as`로 MCP SA 권한을 검증할 수 있다.
 - 기본 LLM Secret명은 `copilot-llm`, 키는 `OPENAI_API_KEY`. Agent에 필요한 키만 secretKeyRef로 주입하고 실제 비밀값은 Git·values·문서·이미지·캡처에 넣지 않는다.
 - Ingress class는alb, 고정 annotation은 group.name=sbg-demo / scheme=internet-facing / target-type=ip 및 팀 경로 healthcheck-path만. host/tls/defaultBackend 금지. Service는 ClusterIP, externalIPs 금지.
-- 팀 kubeconfig로 접속하며 AWS 계정·CLI를 기본 전제로 하지 않는다. 접속·버전·한도·권한·정책은 8절에서 실측했다. ALB·공개 경로는 10절에서 확인했고, Agent의 OpenAI outbound는 MCP RBAC 적용 후 AI E2E와 함께 확인한다.
+- 팀 kubeconfig로 접속하며 AWS 계정·CLI를 기본 전제로 하지 않는다. 접속·버전·한도·권한·정책은 8절에서 실측했다. ALB·공개 경로와 Agent의 OpenAI outbound·AI E2E는 10절에서 확인했다.
 
 ## 6. 이미지·자동화
 
@@ -180,7 +180,7 @@ EKS 릴리스는app, 배포는Infra 한명만 수행한다. 실제 Context/Names
 
 - EKS: `rbac.create=false`(values-eks.yaml), `mcp.serviceAccount.create=true` 유지.
 - 운영진 사전 생성 요청: Role `copilot-readonly`(pods·pods/log·events, deployments·replicasets get/list), RoleBinding `copilot-readonly-binding` → SA `kubernetes-mcp-reader`.
-- 운영진 생성 요청 완료(2026-11-19). 팀 계정은 Role을 조회할 수 없으므로 생성 여부는 #35 배포 시 다음으로 검증한다.
+- 운영진 생성 요청 완료(2026-11-19), 적용 완료(2026-11-23). 팀 계정은 Role을 조회할 수 없으므로 아래 `--as` 검사로 확인했다. 결과는 10절 "MCP RBAC 적용·AI 진단".
 
 ```bash
 kubectl auth can-i list pods --as=system:serviceaccount:container-1:kubernetes-mcp-reader        # yes
@@ -271,10 +271,10 @@ kubectl auth can-i get secrets --as=system:serviceaccount:container-1:kubernetes
 
 | 구분 | 설정 | 관측 |
 | --- | --- | --- |
-| 장애 | `HELM_ARGS="--set demo.game.playerMemoryMiB=32"`, demo-game limit 192Mi, 접속자 단계 증가 (revision 3) | demo-game `OOMKilled` 관측 <!-- TODO: exit code·restartCount·발생 인원 기입 --> |
+| 장애 | `HELM_ARGS="--set demo.game.playerMemoryMiB=32"`, demo-game limit 192Mi, 접속자 단계 증가 (revision 3) | demo-game `OOMKilled` 관측 (당시 발생 인원·exit code는 기록하지 못함. 2026-11-23 리허설로 대체) |
 | 원복 | `make deploy ENV=eks TAG=ba60ac1` (revision 4) | `Player당 0 MiB`, 4명 접속 36MiB / 192MiB(19%) |
 
-Copilot 진단 단계는 아래 RBAC 제한으로 보류했다. Role 적용 후 OOM을 다시 재현해 진단까지 한 흐름으로 기록한다.
+당시에는 RBAC 미적용으로 Copilot 진단 단계를 보류했다. RBAC 적용 후 #68 시연 설정으로 재현·진단·복구를 한 흐름으로 확인했다(아래 "OOM 시연 리허설").
 
 ### helm history
 
@@ -286,10 +286,65 @@ Copilot 진단 단계는 아래 RBAC 제한으로 보류했다. Role 적용 후 
 | 4 | 실험 off 복구 |
 | 5 | 새 태그 `7c572e5`로 업데이트 (`make push` → `make deploy ENV=eks`), 4개 Deployment 교체 |
 | 6 | `make rollback ENV=eks` → `Rollback to 4`, 이미지 4개 `ba60ac1` 복귀 확인 |
+| 7 | `b02af34`(#68) 배포 **failed**: demo-api 필드 충돌(아래 트러블슈팅). 다른 3개 Deployment만 교체됨 |
+| 8 | `make deploy ENV=eks HELM_ARGS="--force-conflicts"` → 시연 설정(256Mi·16MiB·`restartPolicy: Never`) 반영 |
+| 9 | 리허설 복구: `--set demo.game.resources.limits.memory=384Mi --set demo.game.playerMemoryMiB=0` |
 
 업데이트·롤백 모두 Recreate로 demo-api에 약 30초 공백이 생겼고, 옛 demo-api Pod은 grace period 후 `Error`로 종료됐다(9절 알려진 제한과 동일).
 
+### 트러블슈팅: Helm 배포 필드 충돌 (2026-11-23)
+
+| 항목 | 내용 |
+| --- | --- |
+| 증상 | `make deploy ENV=eks`(revision 7)가 `conflict occurred while applying object container-1/demo-api ... conflicts with "kubectl-patch" / "kubectl-set"`로 실패. `make test`는 200이었지만 demo-api Pod만 이전 버전(AGE 18h)으로 남음 |
+| 원인 | 11/22 실험 중 `kubectl patch`(demo-game memory limit 384Mi)와 `kubectl set env`(`CELLVERSE_PLAYER_MEMORY_MIB=32`)로 Deployment를 직접 수정. 서버 측 적용에서 두 필드의 소유자(field manager)가 Helm이 아니게 되어 Helm이 덮어쓰기를 거부 |
+| 확인 | `kubectl -n container-1 get deploy demo-api --show-managed-fields -o yaml`에서 `manager: kubectl-patch`·`kubectl-set`과 수정 시각 확인 |
+| 조치 | 팀 확인 후 `make deploy ENV=eks HELM_ARGS="--force-conflicts"`(revision 8)로 필드 소유권을 Helm으로 회수 |
+| 재검증 | demo-api 새 Pod, demo-game `b02af34`·256Mi·`restartPolicy: Never` 확인 |
+| 재발 방지 | 클러스터 값은 `kubectl`로 직접 바꾸지 않고 `make deploy ... HELM_ARGS="--set ..."`로만 변경한다. 배포 후에는 `make test`뿐 아니라 Pod AGE·이미지 태그까지 확인한다 |
+
+### OOM 시연 리허설 (2026-11-23 실측, #68 설정)
+
+설정: demo-game limit 256Mi, 접속당 실험 할당 16MiB, 동시 접속 상한 50명, demo-game 컨테이너 `restartPolicy: Never`. 배포 전 server dry-run 결과에 컨테이너 `restartPolicy: Never`가 남아 있음을 확인했다(EKS v1.36, ContainerRestartRules 기본 활성).
+
+| 단계 | 결과 |
+| --- | --- |
+| 장애 | 공용 ALB `/container-1/game/`로 접속자를 늘려 **14번째 접속에서** demo-game `OOMKilled`. Pod `1/2`, RESTARTS 0으로 재시작 없이 종료 상태 유지, demo-web은 동작 |
+| 진단 | 비공개 8081 Kubot: "demo-api-6b5698bf6c-7w4lg Pod의 demo-game 컨테이너가 왜 종료됐어?" → `answered`, 31.7s, `get_pod` 1회·evidence 24개. `state.terminated.reason=OOMKilled`, restartCount 0, limits.memory 256Mi를 근거로 진단하고 근본 원인 확정은 추가 조회가 필요하다고 한계를 명시 |
+| 복구 | `make deploy ENV=eks HELM_ARGS="--set demo.game.resources.limits.memory=384Mi --set demo.game.playerMemoryMiB=0"`(revision 9) → 새 Pod `2/2 Running`, 설정 `384Mi`·`0` 확인. 기존 게임 탭이 자동 재접속해 플레이 재개 |
+
+추가 관찰:
+
+- "…Pod의 이벤트 보여줘"는 정상 시작 이벤트만 반환했다. OOMKilled는 Pod 상태에만 기록되고, 재시작이 없으므로 BackOff 이벤트도 생기지 않는다. 시연 증거는 `get_pod` 결과로 충분하다.
+- 로그·이벤트를 한 번에 분석하라는 질문은 tool call 5회 후 `REQUEST_TIMEOUT`(Agent 전체 60초)이었다. 그중 `get_pod_logs` 1회는 재시작이 없는데 이전 실행 로그를 요청해 실패한 것으로 보인다. 시연 질문은 짧게 나눈다.
+- 데모 전에는 인자 없이 `make deploy ENV=eks`로 시연 설정(256Mi·16MiB)으로 되돌린다.
+
+### MCP RBAC 적용·AI 진단 (2026-11-23 실측)
+
+운영진이 Role `copilot-readonly`·RoleBinding `copilot-readonly-binding`(→ SA `kubernetes-mcp-reader`)을 `container-1`에 적용했다. 차트는 `rbac.create=false`로 SA만 만들며, 이름·권한이 차트의 `role.yaml`과 같아 차트 수정은 없다. RBAC는 요청마다 검사하므로 MCP Pod 재시작 없이 반영됐다.
+
+팀 kubeconfig에서 `SA=system:serviceaccount:container-1:kubernetes-mcp-reader`로 확인했다.
+
+| 검사 | 결과 | 의미 |
+| --- | --- | --- |
+| `list pods`, `get pods/log` (운영진 확인) | yes | Pod 목록·로그 조회 |
+| `list events`, `get deployments.apps`, `list replicasets.apps` | yes | MCP 도구 6개가 쓰는 API 모두 허용 |
+| `get secrets` | no | Secret 미허용 |
+| `delete pods` | no | 쓰기 미허용 |
+| `list pods -n default` | no | 다른 Namespace 미허용 |
+
+AI 진단(비공개 8081, `kubectl -n container-1 port-forward svc/frontend 18081:8081` → `http://127.0.0.1:18081/container-1/`):
+
+| 질문 | 결과 |
+| --- | --- |
+| "container-1에서 demo-api Pod 상태 알려줘" | `answered`, HTTP 200, 37.6s, tool call 2개·evidence 26개. `get_pod`은 이름을 `demo-api`로 호출해 실패(해당 이름의 Pod 없음), 이어서 `list_pods` 성공으로 `demo-api-588c7485f5-62zvq` Running, demo-game·demo-web Ready·restartCount 0을 근거로 답변 |
+
+같은 시간대 MCP 로그는 `POST /mcp` 200만 있고 Forbidden은 없었다. Frontend → Agent → MCP → Kubernetes API 경로와 Agent의 OpenAI outbound가 EKS에서 동작함을 확인했다.
+
 ### 알려진 제한 (EKS)
 
-- MCP SA `kubernetes-mcp-reader`는 존재하고 Deployment가 사용 중이지만 `kubectl auth can-i list pods --as=system:serviceaccount:container-1:kubernetes-mcp-reader` 결과가 `no`다. 운영진 사전 생성 Role `copilot-readonly`/RoleBinding `copilot-readonly-binding`이 아직 적용되지 않은 것으로 보고 재요청했다(2026-11-21). 적용 전에는 EKS에서 MCP 조회가 403이라 AI 진단이 불가하다.
-- 비공개 8081 port-forward 경로의 AI E2E와 Agent의 OpenAI outbound는 RBAC 적용 후 확인한다.
+- ~~MCP RBAC 미적용으로 EKS AI 진단 불가~~ → 2026-11-23 해결(위 "MCP RBAC 적용·AI 진단").
+- Pod 이름을 정확히 주지 않으면 Agent가 `get_pod`을 Deployment 이름으로 먼저 호출해 한 번 실패한 뒤 `list_pods`로 찾는다. 답변은 정상이며, 시연 질문에는 정확한 Pod 이름을 넣으면 깔끔하다.
+- EKS에 metrics-server(Metrics API)가 없어 `kubectl top`으로 메모리·CPU를 볼 수 없다. 복구 후 30~40명 동시 플레이 시 CPU(limit 150m) 여유는 아직 확인하지 않았다.
+- Agent 전체 제한 시간이 60초이고 Helm 값으로 조정할 수 없다. 여러 Tool과 긴 로그가 필요한 질문은 시간 초과될 수 있다.
+- restartCount가 0인데도 Agent가 `previous=true` 로그를 요청해 한 번 실패하는 경우가 있다.
