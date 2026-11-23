@@ -44,7 +44,7 @@
 - MCP는 공식 SDK의 **Streamable HTTP** 및 Tool API를 이용한다. JSON-RPC/프로토콜 핸드셰이크를 직접 하드코딩하지 않는다. SDK 버전의 공식 예제를 확인한다.
 - MCP Server 내부 Service URL의 목표값은 `http://kubernetes-mcp:8000/mcp`; 배포 환경의 실제 설정과 다르면 계약된 환경변수로 조정한다.
 - 모든 Kubernetes Tool은 `namespace == TARGET_NAMESPACE`를 검사한다. 실제 Kubernetes RBAC도 동일한 접근 제한을 적용한다.
-- 동아리 실습은 `container-1` 하나, 릴리스 `app`, 데모 Deployment `demo-api`다. 4Pod/5컨테이너(데모 game+web 같은Pod), replica1·Recreate·순차업데이트를 구현 기준으로 한다. release Namespace를 공통 helper로 Agent/MCP/RBAC에 주입하고 EKS의 다른 target override는 거부한다. Minikube(#34)·EKS(#35) 배포 검증 결과는 docs/deployment.md 9·10절을 따르며, EKS MCP RBAC(운영진 사전 생성)는 아직 미적용이다.
+- 동아리 실습은 `container-1` 하나, 릴리스 `app`, 데모 Deployment `demo-api`다. 4Pod/5컨테이너(데모 game+web 같은Pod), replica1·Recreate·순차업데이트를 구현 기준으로 한다. release Namespace를 공통 helper로 Agent/MCP/RBAC에 주입하고 EKS의 다른 target override는 거부한다. Minikube(#34)·EKS(#35) 배포 검증 결과는 docs/deployment.md 9·10절을 따르며, EKS MCP RBAC(운영진 사전 생성)는 2026-11-23 적용·검증했다(차트는 `rbac.create=false`, SA만 생성).
 
 ## 5. 공유 API / Tool 계약
 

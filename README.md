@@ -4,7 +4,7 @@
 
 이 프로젝트는 AWS Cloud Club SBG의 **5인 팀 MVP 프로젝트**입니다. 사용자가 웹에서 "이 Pod는 왜 재시작돼?"라고 질문하면, Agent가 MCP 도구를 선택해 Kubernetes API를 조회하고 **관측 사실·원인 후보·권장 확인 사항**을 반환합니다.
 
-**현재 상태 (2026-11-21 문서 확인):** Frontend 입력 UI, Agent HTTP/설정·오류 처리, MCP 조회 Tool 6개, Demo 게임과 컴포넌트 Dockerfile·CI가 있습니다. EKS에는 Helm으로 배포해 공용 ALB 게임·공개 API 차단·업데이트/롤백까지 확인했고, EKS의 AI 진단은 MCP RBAC 적용 대기 중입니다([배포 기준 10절](docs/deployment.md)). 로컬 미커밋 기능이나 테스트 파일 존재만으로 실행 성공을 주장하지 않습니다.
+**현재 상태 (2026-11-23 문서 확인):** Frontend 입력 UI, Agent HTTP/설정·오류 처리, MCP 조회 Tool 6개, Demo 게임과 컴포넌트 Dockerfile·CI가 있습니다. EKS에는 Helm으로 배포해 공용 ALB 게임·공개 API 차단·업데이트/롤백까지 확인했고, 운영진의 MCP RBAC 적용(2026-11-23) 후 비공개 port-forward 경로의 AI 진단도 확인했습니다([배포 기준 10절](docs/deployment.md)). OOM 장애를 Copilot으로 진단하는 전체 흐름은 시연 리허설에서 확인합니다. 로컬 미커밋 기능이나 테스트 파일 존재만으로 실행 성공을 주장하지 않습니다.
 
 ## MVP에서 만드는 것
 
@@ -194,6 +194,6 @@ git remote -v
 - [ ] OOMKilled 실제 재현 및 원인 근거 검증
 - [ ] 대상 Namespace 이외 조회 / 쓰기 RBAC 거부
 - [x] Minikube에 Helm으로 재현 가능한 배포
-- [ ] 허가된 EKS에서 동일 기능 검증 — 배포·공개 게임·공개 API 403·OOMKilled·업데이트/롤백 완료, AI 진단은 MCP RBAC 대기
+- [ ] 허가된 EKS에서 동일 기능 검증 — 배포·공개 게임·공개 API 403·OOMKilled·업데이트/롤백 완료, AI 진단(비공개) 확인, OOM→Copilot 진단 흐름은 리허설 대기
 
 자세한 구현 제약과 계약 예시는 위의 `docs/` 문서에서 확인합니다.

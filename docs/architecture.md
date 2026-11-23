@@ -89,7 +89,7 @@ Frontend는 초기화 시 `/api/config`를 조회하고 State에 저장한 값�
 - 로컬 Vite는 루트 `/api/config`, `/api/chat`을 Agent 로컬 포트로 전달합니다. Agent8001 사용 시 API_PROXY_TARGET을 지정합니다.
 - 배포 브라우저는 base path를 반영한 `/container-1/api/...`를 사용합니다. Nginx에서 팀 prefix를 제거해 내부 `/api/...`는 보존합니다.
 - Agent의 MCP 주소는 `http://kubernetes-mcp:8000/mcp`, Agent Service는8000→컨테이너8001입니다. 브라우저에서 내부 DNS를 직접 호출하지 않습니다.
-- 공개 HTTP ALB에는 게임·정적 안내·health만 제공합니다. 공개 Nginx8080의 API는403, 비공개8081만 로컬port-forward로 실제 AI를 사용합니다. 공개 API 403은 Minikube·EKS에서 확인했습니다. EKS의 비공개 AI E2E는 MCP RBAC 적용 후 확인합니다.
+- 공개 HTTP ALB에는 게임·정적 안내·health만 제공합니다. 공개 Nginx8080의 API는403, 비공개8081만 로컬port-forward로 실제 AI를 사용합니다. 공개 API 403은 Minikube·EKS에서 확인했습니다. EKS의 비공개 AI E2E는 MCP RBAC 적용(2026-11-23) 후 확인했습니다.
 - MCP는 ClusterIP 내부 전용입니다. Vite 빌드 base·게임 자산/config·WebSocket도 팀 경로를 반영합니다. 세부 경로·포트는 [배포 기준](deployment.md)을 따릅니다.
 
 ## 4. MCP와 Agent Loop
