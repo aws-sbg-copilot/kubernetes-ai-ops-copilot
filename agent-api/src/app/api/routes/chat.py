@@ -10,6 +10,7 @@ from app.core.config import Settings
 from app.core.exception.responses import CHAT_ERROR_RESPONSES
 from app.core.exception.exceptions import (
     CopilotError, ForbiddenNamespaceError, InternalError, RequestTimeoutError,
+    TooManyRequestsError,
 )
 
 router = APIRouter(route_class=JsonContentTypeRoute)
@@ -35,6 +36,10 @@ async def chat(
 
     # timeout 검증
     deadline = asyncio.timeout(settings.agent_request_timeout_seconds)
+    # Atomic, non-blocking admission: never queue another analysis.
+    slot = request.app.state.analysis_slot
+    if not slot.acquire(blocking=False):
+        raise TooManyRequestsError()
     try:
         async with deadline:
             #Agent의 실행과 결과 처리
@@ -56,3 +61,6 @@ async def chat(
         raise
     except Exception as exc:
         raise InternalError(operation="chat") from exc
+    finally:
+        # Also runs for cancellation and timeout, after runtime cleanup.
+        slot.release()

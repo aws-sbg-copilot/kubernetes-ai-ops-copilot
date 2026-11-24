@@ -11,6 +11,7 @@ class ErrorDetail(BaseModel):
         "FORBIDDEN_NAMESPACE", "NOT_FOUND", "METHOD_NOT_ALLOWED",
         "UNSUPPORTED_MEDIA_TYPE", "VALIDATION_ERROR", "INTERNAL_ERROR",
         "LLM_UNAVAILABLE", "MCP_UNAVAILABLE", "REQUEST_TIMEOUT",
+        "TOO_MANY_REQUESTS",
     ]
     message: str = Field(min_length=1)
 

@@ -1,5 +1,7 @@
 """Verify source exceptions before HTTP handlers consume them."""
 import asyncio
+from threading import Lock
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -14,7 +16,9 @@ from app.core.exception.exceptions import InternalError, LLMUnavailableError, MC
 
 
 def invoke_chat(agent):
-    request = Request({"type": "http"})
+    request = Request({"type": "http", "app": SimpleNamespace(
+        state=SimpleNamespace(analysis_slot=Lock()),
+    )})
     request.state.progress = AnalysisProgress()
     return asyncio.run(chat(
         body=ChatRequest(question="?", namespace="demo"),

@@ -143,6 +143,7 @@ HTTP 200에는 `error`가 없으며 `answered` 또는 `insufficient_evidence`만
 | 405 | METHOD_NOT_ALLOWED | 지원하지 않는 HTTP 메서드; Allow 헤더 유지 |
 | 415 | UNSUPPORTED_MEDIA_TYPE | JSON이 아닌 Content-Type |
 | 422 | VALIDATION_ERROR | 필드 누락·타입·길이·추가 필드·잘못된 JSON |
+| 429 | TOO_MANY_REQUESTS | 다른 분석이 진행 중이어서 추가 분석을 즉시 거절 |
 | 500 | INTERNAL_ERROR | 예상하지 못한 내부 오류 또는 원인이 구분되지 않은 Agent 실패 |
 | 502 | LLM_UNAVAILABLE | LLM 서비스 실패 |
 | 503 | MCP_UNAVAILABLE | MCP/Kubernetes 조회 서비스 연결 불가 |
@@ -222,10 +223,11 @@ HTTP 200에는 `error`가 없으며 `answered` 또는 `insufficient_evidence`만
 - Frontend의 공개 모드 판단 기준은 **HTTP 403 + `X-Kubot-Public-Mode: 1`** 입니다. 본문 `error.code`는 보조 표식입니다.
 
 Agent 동시분석1개·무제한대기열금지·초과429를 추가할 계획입니다. **429는 아직 구현된 오류 목록에 포함하지 않습니다.** 구현PR에서 error.code·응답본문·타입·fixture·Frontend/Agent테스트를 함께 확정해야 합니다. 기존 응답/Tool스키마를 문서만으로 조용히 바꾸지 않습니다.
+>>>>>>> origin/feature/70-429-반환-case-추가
 
 추적ID는 입력 검증 전 생성하고 `X-Trace-ID`와 일치시킵니다. Frontend70초·proxy75초이상·Agent60초를 목표로 하되 ALB등 중간계층의 timeout도 실제 확인합니다. 현재 Nginx에 이 배포 설정이 적용됐다고 가정하지 않습니다.
 
-추가 검증: config초기화/재시도/전송차단, 팀prefix의자산·API·WS, 공개API403·비공개API, 비JSON프록시오류, 미래429. 기존15개Mock시나리오만으로 배포검증 완료라고 하지 않습니다.
+추가 검증: config초기화/재시도/전송차단, 팀prefix의자산·API·WS, 공개API403·비공개API, 비JSON프록시오류, 배포환경 동시요청429. 기존15개Mock시나리오만으로 배포검증 완료라고 하지 않습니다.
 
 ## 3. MCP Tool 공통 계약
 

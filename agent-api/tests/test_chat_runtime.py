@@ -179,16 +179,16 @@ def test_failure_mapping_cleanup_and_verified_progress(monkeypatch, mode, status
         assert body["tool_calls"] == [] and body["evidence"] == []
 
 
-def test_concurrent_http_requests_have_separate_registries_history_and_clients(monkeypatch):
+def test_sequential_http_requests_have_separate_registries_history_and_clients(monkeypatch):
     record = wire(monkeypatch)
     app = create_app(settings_loader=settings)
 
     async def run():
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
-                responses = await asyncio.gather(*[
-                    client.post("/api/chat", json={"question": name, "namespace": "demo"})
-                    for name in ("alpha", "beta")])
+                responses = [
+                    await client.post("/api/chat", json={"question": name, "namespace": "demo"})
+                    for name in ("alpha", "beta")]
         for name, response in zip(("alpha", "beta"), responses):
             assert response.status_code == 200
             assert {e["resource"] for e in response.json()["evidence"]} == {f"Pod/demo/{name}"}
