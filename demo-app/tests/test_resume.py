@@ -4,7 +4,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from cellverse.game import Cell, Game, START_MASS
+from cellverse.game import Cell, Game, HEIGHT, START_MASS, WIDTH
 from cellverse.resume import checkpoint, parse_checkpoint, restore_player
 from cellverse.server import Settings, create_app, decode_message
 from test_server import until
@@ -39,7 +39,7 @@ def test_malformed_state_is_ignored(data):
 
 
 @pytest.mark.parametrize("index,value", [(0, float("nan")), (0, float("inf")),
-    (0, -1), (0, 2401), (1, 1601), (0, True), (2, 0), (2, 40001),
+    (0, -1), (0, WIDTH + 1), (1, HEIGHT + 1), (0, True), (2, 0), (2, 40001),
     (2, 1.5), (2, True), (3, -1), (3, 30001), (3, "30")])
 def test_bad_numbers_are_rejected(index, value):
     _, player = sample_player()

@@ -5,7 +5,9 @@ server {
 
     # '/api' 끝 '/' 없이 잡아서 /api, /api?x, /api/... 전부 차단
     location ^~ ${APP_PREFIX}/api {
-        return 403;
+        default_type application/json;
+        add_header X-Kubot-Public-Mode 1 always;
+        return 403 '{"error":{"code":"PUBLIC_API_DISABLED","message":"공개 환경에서는 AI 진단을 사용할 수 없습니다."}}';
     }
 }
 

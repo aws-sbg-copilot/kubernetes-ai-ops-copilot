@@ -44,7 +44,7 @@
 - MCP는 공식 SDK의 **Streamable HTTP** 및 Tool API를 이용한다. JSON-RPC/프로토콜 핸드셰이크를 직접 하드코딩하지 않는다. SDK 버전의 공식 예제를 확인한다.
 - MCP Server 내부 Service URL의 목표값은 `http://kubernetes-mcp:8000/mcp`; 배포 환경의 실제 설정과 다르면 계약된 환경변수로 조정한다.
 - 모든 Kubernetes Tool은 `namespace == TARGET_NAMESPACE`를 검사한다. 실제 Kubernetes RBAC도 동일한 접근 제한을 적용한다.
-- 동아리 실습은 `container-1` 하나, 릴리스 `app`, 데모 Deployment `demo-api`다. 4Pod/5컨테이너(데모 game+web 같은Pod), replica1·Recreate·순차업데이트를 구현 기준으로 한다. release Namespace를 공통 helper로 Agent/MCP/RBAC에 주입하고 EKS의 다른 target override는 거부한다. 아직 구현됐다고 가정하지 않는다.
+- 동아리 실습은 `container-1` 하나, 릴리스 `app`, 데모 Deployment `demo-api`다. 4Pod/5컨테이너(데모 game+web 같은Pod), replica1·Recreate·순차업데이트를 구현 기준으로 한다. release Namespace를 공통 helper로 Agent/MCP/RBAC에 주입하고 EKS의 다른 target override는 거부한다. Minikube(#34)·EKS(#35) 배포 검증 결과는 docs/deployment.md 9·10절을 따르며, EKS MCP RBAC(운영진 사전 생성)는 2026-11-23 적용·검증했다(차트는 `rbac.create=false`, SA만 생성).
 
 ## 5. 공유 API / Tool 계약
 
@@ -55,7 +55,7 @@
 - Tool 결과 공통 payload: `schema_version`, `ok`, `observed_at`, `namespace`, 성공 시 `data`, 실패 시 `error`.
 - 이것은 **프로젝트 payload**이며 MCP JSON-RPC wrapper와 구분한다. 실제 SDK의 구조화된 응답 처리 방식을 따른다.
 - Pod → ReplicaSet → Deployment의 소유 관계는 `ownerReferences`로 추적한다. Pod 이름을 잘라 Deployment 이름을 추측하지 않는다.
-- `OOMKilled`의 직접 근거는 컨테이너의 `lastState.terminated.reason`이다. Event에 `OOMKilled`가 반드시 있다고 가정하지 않으며 exit code 137만으로 확정하지 않는다.
+- `OOMKilled`의 직접 근거는 컨테이너의 현재 종료 사유(`state.terminated.reason`) 또는 직전 종료 사유(`lastState.terminated.reason`)다. Event에 `OOMKilled`가 반드시 있다고 가정하지 않으며 exit code 137만으로 확정하지 않는다.
 - Agent의 `evidence`에는 **실제 관측된 Tool 결과의 필드만** 넣는다. 근거가 모자라면 `insufficient_evidence`를 사용한다.
 
 ## 6. 보안 및 안전
@@ -74,7 +74,7 @@
 - Python/TypeScript 함수는 작은 단위로 작성하고, Null/누락 필드·타임아웃·권한 거부·부분 실패를 다룬다.
 - Agent Loop 초기 한도: LLM 판단 6회, MCP 총 호출 8회, 전체 60초, 개별 MCP 호출 10초. 하드코딩 대신 설정값으로 관리할 수 있다.
 - Pod 로그 조회 초기 한도: 기본 100줄, 최대 200줄, 최대 16KiB; Event는 기본 30개, 최대 50개.
-- 소스별 Dockerfile은 해당 컴포넌트에서 관리하며 공통 Helm Chart·환경별 values를 유지한다. EKS 이미지는 GHCR Public·linux/amd64·불변태그, 모든 컨테이너 자원은 values로 명시한다. 수치·포트·필수 Make 타깃은 docs/deployment.md를 따른다. Agent 동시1분석·429는 후속 계약/fixture/테스트와 함께 구현한다.
+- 소스별 Dockerfile은 해당 컴포넌트에서 관리하며 공통 Helm Chart·환경별 values를 유지한다. EKS 이미지는 GHCR Public(`ghcr.io/g4hyun`)·linux/amd64·불변태그(Git SHA, 같은 태그 덮어쓰기 금지), 모든 컨테이너 자원은 values로 명시한다. 수치·포트·필수 Make 타깃은 docs/deployment.md를 따른다. Agent 동시1분석·429는 후속 계약/fixture/테스트와 함께 구현한다.
 - `make dev-up`·Helm 배포·CI 등 **아직 없는 기능을 이미 동작한다고 설명하지 않는다.**
 
 ## 8. 코드 변경, 테스트, PR

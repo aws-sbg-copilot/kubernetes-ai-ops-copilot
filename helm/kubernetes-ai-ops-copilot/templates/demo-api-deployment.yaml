@@ -27,6 +27,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: demo-game
+          # 운영자가 복구할 때까지 실제 OOM 종료 상태를 유지한다.
+          restartPolicy: Never
           image: "{{ .Values.demo.image.repository }}:{{ .Values.demo.image.tag }}"
           imagePullPolicy: {{ .Values.demo.image.pullPolicy }}
           # 이미지 기본 CMD(uvicorn cellverse.server:app, 8000) 그대로 사용
@@ -39,6 +41,9 @@ spec:
               value: {{ join "," .Values.demo.allowedOrigins | quote }}
             - name: CELLVERSE_MAX_PLAYERS
               value: {{ .Values.demo.game.maxPlayers | quote }}
+            # OOM 시연용으로 접속 1명당 추가로 점유할 메모리(MiB)
+            - name: CELLVERSE_PLAYER_MEMORY_MIB
+              value: {{ .Values.demo.game.playerMemoryMiB | quote }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

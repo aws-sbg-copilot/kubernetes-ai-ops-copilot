@@ -149,6 +149,8 @@ HTTP 200에는 `error`가 없으며 `answered` 또는 `insufficient_evidence`만
 | 503 | MCP_UNAVAILABLE | MCP/Kubernetes 조회 서비스 연결 불가 |
 | 504 | REQUEST_TIMEOUT | 전체 요청 처리 제한 시간 초과 |
 
+> 위 표는 Agent가 생성한 오류만 다룹니다. 공개 8080의 Nginx 403(`PUBLIC_API_DISABLED`)은 Agent 응답이 아니므로 이 표에 포함하지 않으며, 형식은 [2.9](#29-배포-경로접근-제한과부하-추가-기준)의 「공개 Nginx 403 표식」을 따릅니다.
+
 요청 형식과 필드를 먼저 검증한 후 Namespace를 확인합니다. 추가 요청 필드는 거부합니다.
 개별 Tool 오류는 HTTP 실패와 다르며, MCP의 NOT_FOUND를 HTTP 경로 404로 변환하지 않습니다.
 개별 작업 TimeoutError만으로 전체 시간 초과 504를 판정하지 않습니다.
@@ -202,9 +204,26 @@ HTTP 200에는 `error`가 없으며 `answered` 또는 `insufficient_evidence`만
 
 [배포 기준](deployment.md)에 따라 공개 ALB의 `/container-1/api/`는 Nginx에서403, 비공개listener에서는Agent로 전달하도록 구현합니다. 공개화면은 전송을 비활성화합니다. Nginx403은 Agent의 `FORBIDDEN_NAMESPACE`가 아닙니다. Frontend는 Content-Type·필수필드·타입을 검사하며 HTML/빈본문/네트워크오류도 안전하게 처리하고, 자체오류를 실제 ChatResponse로 꾸미지 않습니다.
 
-Agent는 앱 프로세스당 동시 분석을 1개로 제한합니다. 요청 형식·필드와 Namespace 검증 후 슬롯을 확인하며, 사용 중이면 대기열에 넣지 않고 즉시 `429 / TOO_MANY_REQUESTS`를 반환합니다. 거절된 요청은 LLM/MCP를 호출하지 않으며 `evidence`와 `tool_calls`는 빈 배열입니다. `answer`와 `error.message`는 `다른 분석을 처리 중입니다. 잠시 후 다시 시도해주세요.`입니다. 합성 fixture는 `tests/contracts/fixtures/chat_error_429.json`을 사용합니다.
+#### 공개 Nginx 403 표식
 
-슬롯은 성공·실패·타임아웃·취소 시 분석 정리가 끝난 후 반환합니다. `/healthz`와 `/api/config`는 슬롯 제한을 받지 않습니다. 고정 재시도 시점을 보장할 수 없으므로 `Retry-After`는 제공하지 않으며 Frontend는 자동 재시도하지 않습니다. 이 제한은 분산 잠금이 아니므로 배포는 Agent replica 1개·Uvicorn worker 1개를 유지해야 합니다.
+공개 8080의 `/container-1/api`(하위 경로·쿼리 포함, 예: `/container-1/api/config`, `/container-1/api/chat`) 요청은 Nginx가 Agent로 전달하지 않고 아래 형식으로 403을 반환합니다. Frontend는 이 표식으로 Agent의 `FORBIDDEN_NAMESPACE`(403)와 공개 차단을 구분해 공개 모드(비공개 시연 안내·전송 비활성화)를 표시합니다.
+
+- HTTP **403**
+- 헤더 `X-Kubot-Public-Mode: 1` (Nginx `add_header ... always`)
+- `Content-Type: application/json`
+- 본문:
+
+  ```json
+  {"error":{"code":"PUBLIC_API_DISABLED","message":"공개 환경에서는 AI 진단을 사용할 수 없습니다."}}
+  ```
+
+- `message`는 개발자 확인용입니다. 화면 문구는 Frontend 자체 문구를 사용합니다.
+- ChatResponse 형식(`trace_id`, `status`, `answer`, `evidence`, `tool_calls`)으로 꾸미지 않으며 `X-Trace-ID`도 없습니다.
+- 비공개 8081 응답에는 이 헤더와 `PUBLIC_API_DISABLED` 본문이 붙지 않습니다.
+- Frontend의 공개 모드 판단 기준은 **HTTP 403 + `X-Kubot-Public-Mode: 1`** 입니다. 본문 `error.code`는 보조 표식입니다.
+
+Agent 동시분석1개·무제한대기열금지·초과429를 추가할 계획입니다. **429는 아직 구현된 오류 목록에 포함하지 않습니다.** 구현PR에서 error.code·응답본문·타입·fixture·Frontend/Agent테스트를 함께 확정해야 합니다. 기존 응답/Tool스키마를 문서만으로 조용히 바꾸지 않습니다.
+>>>>>>> origin/feature/70-429-반환-case-추가
 
 추적ID는 입력 검증 전 생성하고 `X-Trace-ID`와 일치시킵니다. Frontend70초·proxy75초이상·Agent60초를 목표로 하되 ALB등 중간계층의 timeout도 실제 확인합니다. 현재 Nginx에 이 배포 설정이 적용됐다고 가정하지 않습니다.
 
@@ -331,7 +350,7 @@ Agent는 앱 프로세스당 동시 분석을 1개로 제한합니다. 요청 �
 - `containers[]`는 **컨테이너별 상태 배열**입니다. Pod에 여러 컨테이너가 있어도 하나의 reason으로 합치지 않습니다.
 - 없는 값은 가능한 한 `null` 또는 해당 필드 생략 중 **하나로 합의하고 일관되게** 반환합니다(초기 권장: `null`).
 - 현재 상태(`state`)와 직전 종료(`lastState`)를 구분합니다.
-- `OOMKilled`는 `status.containerStatuses[].lastState.terminated.reason`을 기준으로 확인합니다. `Exit Code=137`만으로 확정하지 않습니다.
+- `OOMKilled`는 컨테이너의 현재 종료 사유(`state.terminated.reason`) 또는 직전 종료 사유(`lastState.terminated.reason`)에서 확인합니다. `Exit Code=137`만으로 확정하지 않습니다.
 - Pod Phase `Running`과 컨테이너 Reason `CrashLoopBackOff`는 동시에 나타날 수 있습니다.
 - `ownerReferences`는 실제 리소스 메타데이터에서 추출하고 이름을 분할해서 만들어내지 않습니다.
 

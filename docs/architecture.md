@@ -89,7 +89,7 @@ Frontend는 초기화 시 `/api/config`를 조회하고 State에 저장한 값�
 - 로컬 Vite는 루트 `/api/config`, `/api/chat`을 Agent 로컬 포트로 전달합니다. Agent8001 사용 시 API_PROXY_TARGET을 지정합니다.
 - 배포 브라우저는 base path를 반영한 `/container-1/api/...`를 사용합니다. Nginx에서 팀 prefix를 제거해 내부 `/api/...`는 보존합니다.
 - Agent의 MCP 주소는 `http://kubernetes-mcp:8000/mcp`, Agent Service는8000→컨테이너8001입니다. 브라우저에서 내부 DNS를 직접 호출하지 않습니다.
-- 공개 HTTP ALB에는 게임·정적 안내·health만 제공합니다. 공개 Nginx8080의 API는403, 비공개8081만 로컬port-forward로 실제 AI를 사용합니다. 이 구성은 아직 구현·통합 검증이 필요합니다.
+- 공개 HTTP ALB에는 게임·정적 안내·health만 제공합니다. 공개 Nginx8080의 API는403, 비공개8081만 로컬port-forward로 실제 AI를 사용합니다. 공개 API 403은 Minikube·EKS에서 확인했습니다. EKS의 비공개 AI E2E는 MCP RBAC 적용(2026-11-23) 후 확인했습니다.
 - MCP는 ClusterIP 내부 전용입니다. Vite 빌드 base·게임 자산/config·WebSocket도 팀 경로를 반영합니다. 세부 경로·포트는 [배포 기준](deployment.md)을 따릅니다.
 
 ## 4. MCP와 Agent Loop
@@ -165,7 +165,7 @@ MCP는 in-cluster SA 인증, `pods`, `pods/log`, `events`, `deployments`, `repli
 - **독립 개발:** Frontend Mock config/chat, Agent Mock LLM/MCP, MCP Mock K8s, Demo 로컬 실행. 모든 팀원이 Minikube를 상시 켤 필요는 없습니다.
 - **Minikube:** container-1·공통 차트·환경별 values로 실제 권한/네트워크/OOM을 검증합니다. 로컬 quota는 4주차 EKS 조건으로 재현합니다.
 - **EKS:** 제공 팀 kubeconfig로 접속합니다. IAM 계정·AWS CLI·클러스터 생성은 기본 절차가 아닙니다. 팀 Namespace 밖 조회 Forbidden은 정상일 수 있습니다.
-- **이미지/노출:** GHCR Public·amd64·새불변태그, 공용 ALB의 팀 경로, 내부 Service는 모두 ClusterIP. Namespace·Quota·LimitRange·공유 ALB는 운영진 관리입니다.
+- **이미지/노출:** GHCR Public(`ghcr.io/g4hyun`, 조직 패키지 권한 부족으로 개인 계정 사용)·amd64·새불변태그, 공용 ALB의 팀 경로, 내부 Service는 모두 ClusterIP. Namespace·Quota·LimitRange·공유 ALB는 운영진 관리입니다.
 - **자동화/증거:** [deployment.md](deployment.md)의 자원표·Makefile·Ingress 제한·주차별 제출을 따릅니다. 공개 게임과 비공개 AI 증거를 구분하며, 공개 AI가 평가 필수면 TLS/접근보호 제공을 먼저 해결합니다.
 
 ## 8. 보안과 실패 처리

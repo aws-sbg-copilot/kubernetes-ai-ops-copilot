@@ -515,6 +515,18 @@ li strong {
   overflow-wrap:anywhere;
 }
 
+.result .reconnect-notice {
+  margin:12px 0;
+  padding:10px 12px;
+  border:1px solid #c8f76b55;
+  border-radius:10px;
+  background:#c8f76b12;
+  color:var(--lime);
+  font-size:14px;
+  font-weight:600;
+  line-height:1.55;
+}
+
 .result button {
   display:block;
   width:100%;

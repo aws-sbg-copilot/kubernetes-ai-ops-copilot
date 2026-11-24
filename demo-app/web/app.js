@@ -8,7 +8,9 @@ const ctx = canvas.getContext("2d");
 const mini = $("minimap").getContext("2d");
 const palette = ["#c8f76b", "#8acaff", "#ffb888", "#c8a6ff", "#ff92b4", "#6ee7ce"];
 let socket = null, myId = null, state = null, joined = false, connecting = false;
-let width = innerWidth, height = innerHeight, camera = { x: 1200, y: 800, zoom: 0.8 };
+const defaultWorld = { width: 2940, height: 1960 };
+let width = innerWidth, height = innerHeight;
+const camera = { x: defaultWorld.width / 2, y: defaultWorld.height / 2, zoom: 0.8 };
 let pointer = null, touch = null, noticeTimer = null;
 let devGrowth = false, secretTaps = 0, secretStart = 0;
 const keys = new Set(), drawn = new Map();
@@ -172,6 +174,7 @@ $("join-form").addEventListener("submit", (event) => {
 function showResult(label, title, text, canRespawn) {
   $("dev-dialog").close();
   $("result-label").textContent = label; $("result-title").textContent = title;
+  $("reconnect-notice").hidden = label !== "RECONNECTING";
   $("result-text").textContent = text; $("respawn").hidden = !canRespawn;
   $("result").hidden = false;
 }
@@ -197,7 +200,7 @@ function updateHUD() {
   }));
   if (!me.alive) {
     resetInput();
-    showResult("THE CIRCLE OF LIFE", "다시, 작은 시작.", `${me.eaten_by} 세포에게 흡수됐어요. 작아져도 괜찮아. 다시 자라면 돼.`, true);
+    showResult("ELIMINATED", "플레이 종료", `${me.eaten_by}에게 흡수됐어요.`, true);
   } else {
     $("result").hidden = true;
   }
@@ -324,8 +327,10 @@ function drawMinimap(world, players) {
   const sx = 360 / world.width, sy = 240 / world.height;
   mini.fillStyle = "#111c16"; mini.fillRect(0, 0, 360, 240);
   for (const hazard of state?.hazards || []) {
+    const radiusX = Math.max(3, hazard.radius * sx);
+    const radiusY = Math.max(3, hazard.radius * sy);
     mini.fillStyle = "#498b70";
-    mini.fillRect(hazard.x * sx - 3, hazard.y * sy - 3, 6, 6);
+    mini.fillRect(hazard.x * sx - radiusX, hazard.y * sy - radiusY, 2 * radiusX, 2 * radiusY);
   }
   for (const food of state?.food || []) {
     if (food.kind === "normal") continue;
@@ -381,10 +386,10 @@ function render(timestamp = 0) {
   const zoomFactor = 1 - Math.exp(-dt / 0.25);
   const followFactor = 1 - Math.exp(-dt / 0.10);
   camera.zoom += (targetZoom - camera.zoom) * zoomFactor;
-  camera.x += ((me?.alive ? me.x : 1200) - camera.x) * followFactor;
-  camera.y += ((me?.alive ? me.y : 800) - camera.y) * followFactor;
+  const world = state?.world || defaultWorld;
+  camera.x += ((me?.alive ? me.x : world.width / 2) - camera.x) * followFactor;
+  camera.y += ((me?.alive ? me.y : world.height / 2) - camera.y) * followFactor;
   ctx.save(); ctx.translate(width / 2, height / 2); ctx.scale(camera.zoom, camera.zoom); ctx.translate(-camera.x, -camera.y);
-  const world = state?.world || { width: 2400, height: 1600 };
   ctx.fillStyle = "#152019"; ctx.fillRect(0, 0, world.width, world.height);
   ctx.strokeStyle = "#ffffff07"; ctx.lineWidth = 1;
   ctx.beginPath();

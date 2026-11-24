@@ -4,7 +4,7 @@
 
 이 프로젝트는 AWS Cloud Club SBG의 **5인 팀 MVP 프로젝트**입니다. 사용자가 웹에서 "이 Pod는 왜 재시작돼?"라고 질문하면, Agent가 MCP 도구를 선택해 Kubernetes API를 조회하고 **관측 사실·원인 후보·권장 확인 사항**을 반환합니다.
 
-**현재 상태 (2026-11-17 문서 확인):** Frontend 입력 UI, Agent HTTP/설정·오류 처리, MCP 조회 Tool 6개, Demo 게임과 컴포넌트 Dockerfile·CI가 있습니다. 실제 Agent Loop와 Frontend API 연결, 전체 Helm 및 EKS 검증은 남아 있습니다. 로컬 미커밋 기능이나 테스트 파일 존재만으로 실행 성공을 주장하지 않습니다.
+**현재 상태 (2026-11-23 문서 확인):** Frontend 입력 UI, Agent HTTP/설정·오류 처리, MCP 조회 Tool 6개, Demo 게임과 컴포넌트 Dockerfile·CI가 있습니다. EKS에는 Helm으로 배포해 공용 ALB 게임·공개 API 차단·업데이트/롤백까지 확인했고, 운영진의 MCP RBAC 적용(2026-11-23) 후 비공개 port-forward 경로의 AI 진단도 확인했습니다([배포 기준 10절](docs/deployment.md)). OOM 재현 → Copilot 진단 → 복구 흐름도 EKS 리허설에서 확인했습니다. 로컬 미커밋 기능이나 테스트 파일 존재만으로 실행 성공을 주장하지 않습니다.
 
 ## MVP에서 만드는 것
 
@@ -49,7 +49,8 @@ kubernetes-ai-ops-copilot/
 ├── kubernetes-mcp/            # MCP Server / Kubernetes API / 정규화
 ├── demo-app/                  # OOMKilled 장애 재현용 앱
 ├── helm/                      # 하나의 Chart + 환경별 values (구현 예정)
-├── scripts/                   # 개발·배포 자동화 (구현 예정)
+├── Makefile                   # 빌드·배포·검증 자동화 (make help)
+├── scripts/                   # 보조 스크립트 (현재 비어 있음)
 ├── tests/                     # 공통 fixture·통합 테스트
 ├── docs/
 │   ├── architecture.md        # 시스템 구조, 기술 선택, 배포·보안
@@ -76,18 +77,48 @@ kubernetes-ai-ops-copilot/
 3. **같은 Helm Chart**를 Minikube와 EKS에서 사용하고, 환경별 이미지 레지스트리/접속 방식은 values 파일로 구분합니다.
 4. AWS 계정 제공 전에도 로컬 기능 개발을 중단하지 않습니다.
 
-### 로컬 Minikube 전용 확인 명령
+### 로컬 Minikube 배포 (Makefile)
 
-아래 명령은 Minikube·kubectl을 설치한 사람만 실행합니다. **서비스 전체를 배포하는 명령은 아직 완성되지 않았을 수 있습니다.**
+필요 도구: Docker, Minikube, kubectl, Helm. 명령은 모두 레포 루트에서 실행합니다. `make help`로 현재 변수값을 볼 수 있습니다.
 
 ```bash
-minikube start --driver=docker
-kubectl config current-context   # 반드시 의도한 클러스터인지 확인
-kubectl get nodes
-kubectl get pods -A  # 로컬에서만; EKS에서 전체 조회 Forbidden은 정상
+# 1회 준비: Minikube 시작, ingress 애드온, container-1 Namespace + Pod Security(baseline) 라벨
+make setup
+
+# 빌드 → Minikube에 이미지 적재 → 로컬 quota 적용 + Helm 배포 → Pod Ready·health 200 확인
+make build load deploy test
 ```
 
-Makefile은 아직 없습니다. 필수 목표는 build/load/lint/deploy/test/clean 및 push·EKS deploy/test·rollback입니다. dev-up 등은 선택 alias입니다. **구현 전에는 실행된다고 가정하지 마세요.**
+| 명령 | 동작 |
+| --- | --- |
+| `make build` | 이미지 4개 빌드 (`copilot-*:<Git SHA>`). frontend는 `BASE_PATH=/container-1/` |
+| `make load` | 빌드한 이미지를 Minikube에 적재 |
+| `make lint` | CI와 같은 `helm lint` (local·eks values) |
+| `make deploy` | context·NS 출력 → (local만) `helm/quota-local.yaml` 적용 → `helm upgrade --install app` |
+| `make test` | Deployment Available 대기 → port-forward(18090)로 `/container-1/health` 200 확인. AI 진단 E2E는 포함하지 않음 |
+| `make clean` | `helm uninstall app`만 수행. Namespace·quota는 삭제하지 않음 |
+| `make secret` | `export OPENAI_API_KEY=...` 후 실행. Secret `copilot-llm` 생성/갱신 + agent-api 재시작 |
+| `make rollback [REV=n]` | Helm rollback (REV 생략 시 직전 revision) |
+| `make push` / `make deploy ENV=eks` / `make test ENV=eks` | 4주차 EKS용 (GHCR amd64 push, quota 적용 생략) |
+
+- 일회성 값 변경은 `HELM_ARGS`로 넘깁니다. 예: `make deploy HELM_ARGS="--set demo.game.playerMemoryMiB=32"` (OOM 실험)
+- `ENV=local`인데 kubectl context가 `minikube`가 아니면 deploy·clean·rollback은 중단됩니다.
+- `TAG`는 현재 커밋 SHA입니다. 커밋 후에는 `make build load`를 다시 하거나, 앱 코드가 그대로면 `TAG=<이미 적재한 SHA>`를 지정합니다. 없는 태그로 배포하면 Pod가 `ErrImagePull`에서 멈춥니다.
+- `helm/quota-local.yaml`은 4주차 EKS 한도(requests 300m/1Gi, limits 1/1280Mi, Pod 5)를 로컬에 재현합니다. EKS에서는 운영진 관리라 적용하지 않습니다.
+
+로컬 접속 (port-forward를 켠 채로 사용):
+
+```bash
+kubectl -n container-1 port-forward svc/frontend 18080:80 18081:8081
+```
+
+| 주소 | 내용 |
+| --- | --- |
+| `http://127.0.0.1:18080/container-1/game/` | 공개 게임 (WS `/container-1/game/ws`) |
+| `http://127.0.0.1:18080/container-1/api/config` | 공개 포트 API → **403** (정상) |
+| `http://127.0.0.1:18081/container-1/` | 비공개 Copilot 화면 (AI 진단) |
+
+18080/18081을 다른 프로세스(예: 로컬 `docker run` 컨테이너)가 이미 쓰고 있으면 port-forward가 붙지 않고 엉뚱한 응답이 옵니다. `lsof -nP -iTCP:18080 -sTCP:LISTEN`으로 확인합니다.
 
 ## 컨테이너 실행과 배포
 
@@ -95,7 +126,7 @@ Makefile은 아직 없습니다. 필수 목표는 build/load/lint/deploy/test/cl
 
 컴포넌트별 실제 실행 명령은 [Frontend](frontend/README.md), [Agent](agent-api/README.md), [MCP](kubernetes-mcp/README.md), [Demo](demo-app/README.md)를 참고합니다.
 
-**[배포 기준](docs/deployment.md)이 3·4주차 반영 기준입니다.** 예전 두 Namespace 배포 예시는 이 실습에 적용하지 않습니다. 현재 차트에는 전체 컴포넌트와 `demo-api` 한 Pod·두 컨테이너 템플릿이 있습니다. 공개 Nginx 경로/접근 제어·배포용 env 연동·Makefile은 후속 구현 대상이며 전체 배포 성공은 미검증입니다. 제공 명령을 이미 동작하는 전체 시스템 절차로 해석하지 마세요.
+**[배포 기준](docs/deployment.md)이 3·4주차 반영 기준입니다.** 예전 두 Namespace 배포 예시는 이 실습에 적용하지 않습니다. 현재 차트에는 전체 컴포넌트와 `demo-api` 한 Pod·두 컨테이너 템플릿이 있습니다. Minikube에서는 위 Makefile 절차로 전체 배포·health·공개/비공개 분리를 확인했습니다. EKS 배포 결과(#35)는 [배포 기준 10절](docs/deployment.md)에 기록했습니다.
 
 | 기준 | 채택한 설계 |
 | --- | --- |
@@ -104,7 +135,7 @@ Makefile은 아직 없습니다. 필수 목표는 build/load/lint/deploy/test/cl
 | 내부 Agent | Service8000→컨테이너8001 |
 | 공개 경로 | /container-1/game/ 및 정적 안내·health |
 | 실제 AI 진단 | 비공개8081을 로컬port-forward, 공개API403 |
-| EKS 이미지 | 공개GHCR·linux/amd64·불변 새태그 |
+| EKS 이미지 | 공개GHCR(`ghcr.io/g4hyun/kubot-*`)·linux/amd64·불변 새태그 |
 | 업데이트 | replica1·Recreate·순차, 잠깐 중단 허용 |
 
 EKS는 제공 kubeconfig로 접속합니다. Namespace/Quota/LimitRange는 운영진 관리이며 수정하지 않습니다. 현재 HTTP ALB에 AI를 공개하지 않고, 공개AI가 평가에 필요하면 TLS/접근보호와 인정 범위를 운영진과 해결합니다.
@@ -117,7 +148,7 @@ helm template app ./helm/kubernetes-ai-ops-copilot \
   --namespace container-1 -f ./helm/values-eks.yaml
 ```
 
-현재 values의 targetNamespace는demo이므로 container-1에 그대로 설치하지 않습니다. Agent/MCP/RBAC 일치, 자원·Ingress·이미지·비공개진입점 구현과 검증을 먼저 완료합니다. 배포/Secret 생성/OOM 실험은 대상 Context와 승인된 범위에서 수행합니다.
+배포/Secret 생성/OOM 실험은 대상 Context와 승인된 범위에서 수행합니다.
 
 ## 작업 및 PR
 
@@ -160,9 +191,9 @@ git remote -v
 - [ ] 현재 Namespace 자동 표시 및 설정 조회 로딩·실패·재조회 UX
 - [ ] MCP 6개 조회 Tool 및 오류 처리
 - [ ] 프론트엔드 질문 → 실제 Tool 호출 → 진단 근거 출력
-- [ ] OOMKilled 실제 재현 및 원인 근거 검증
-- [ ] 대상 Namespace 이외 조회 / 쓰기 RBAC 거부
-- [ ] Minikube에 Helm으로 재현 가능한 배포
-- [ ] 허가된 EKS에서 동일 기능 검증 (클러스터 제공 조건 확인 후)
+- [x] OOMKilled 실제 재현 및 원인 근거 검증
+- [x] 대상 Namespace 이외 조회 / 쓰기 RBAC 거부
+- [x] Minikube에 Helm으로 재현 가능한 배포
+- [x] 허가된 EKS에서 동일 기능 검증 — 배포·공개 게임·공개 API 403·업데이트/롤백, OOM 재현→Copilot 진단(비공개)→복구 확인
 
 자세한 구현 제약과 계약 예시는 위의 `docs/` 문서에서 확인합니다.
